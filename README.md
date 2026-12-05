@@ -360,6 +360,14 @@ tests/              unit tests (stdlib unittest)
 
 ---
 
+## Documentation
+
+- [docs/ios-setup.md](docs/ios-setup.md) — every phone-side toggle, step by step
+- [docs/architecture.md](docs/architecture.md) — why it works this way, and the limits of stock iOS
+- [docs/hardware.md](docs/hardware.md) — board requirements and alternatives
+- [firmware/settings.example.toml](firmware/settings.example.toml) — firmware modes and safety values
+- [CHANGELOG.md](CHANGELOG.md)
+
 ## Credits
 
 - [UxPlay](https://github.com/FDH2/UxPlay) — AirPlay mirroring receiver (GPLv3). phonehands invokes

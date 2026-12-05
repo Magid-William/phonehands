@@ -1,0 +1,40 @@
+# Firmware settings
+
+Copy next to `code.py` on the `CIRCUITPY` drive as `settings.toml`.
+`phonehands flash --mode <mode>` writes it for you.
+
+```toml
+# composite = keyboard + relative mouse + consumer control + absolute pointer (default)
+# mouse     = relative mouse only (useful for diagnosing pointer pairing)
+# keyboard  = keyboard only
+PH_MODE = "composite"
+```
+
+## Choosing a mode
+
+| Mode | HID reports | When |
+|---|---|---|
+| `composite` | keyboard (1), mouse (2), consumer (3), absolute pointer (4) | Normal use. Everything works. |
+| `mouse` | mouse only (1) | The phone refuses the composite device and you want to isolate why. |
+| `keyboard` | keyboard only (1) | Keyboard-only control (Full Keyboard Access) on a device that dislikes the mouse collection. |
+
+## Changing modes
+
+1. Edit `settings.toml` (or run `phonehands flash --mode keyboard`).
+2. Press the board's reset button, or re-plug it.
+3. On the phone: **Settings → Bluetooth → PhoneHands → Forget This Device**, then re-pair.
+
+Step 3 matters: iOS caches the HID descriptor per bond, so a changed descriptor is only picked up
+after a fresh pairing. This is the single most common "my new firmware does nothing" cause.
+
+## Safety values (in `code.py`)
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `MAX_ARM_TTL` | 900 s | Hard ceiling on how long the board can stay armed |
+| `DEFAULT_ARM_TTL` | 300 s | Used when `arm` sends no TTL |
+| `MIN_OP_GAP` | 0.004 s | Rate limit (~250 ops/s) |
+| `HEARTBEAT` | 8 s | Silence from the PC disarms and releases everything |
+| `MAX_TEXT` | 512 | Longest single `type` command |
+
+These are intentionally not configurable from the PC side.
