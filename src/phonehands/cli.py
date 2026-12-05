@@ -301,7 +301,10 @@ def _doctor(port: str | None) -> int:
 
     try:
         b = ph_board.Board(port=port)
-        info = b.status()
+        try:
+            info = b.status()
+        finally:
+            b.close()
         report["dongle"] = {
             "port": b.port,
             "fw": info.get("fw"),
@@ -312,7 +315,6 @@ def _doctor(port: str | None) -> int:
         if not info.get("ble"):
             report["ble_hint"] = "Board is not connected to the phone: pair PhoneHands in Bluetooth settings."
             ok = False
-        b.close()
     except Exception as exc:
         report["dongle"] = f"not found ({exc})"
         ok = False

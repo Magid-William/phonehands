@@ -326,21 +326,33 @@ class ScrcpyController:
         UxPlay preserves the phone's aspect ratio, so unless the window is exactly
         that shape there are bars. Mapping the window instead of the video would
         make absolute taps drift proportionally to the bar size.
+
+        Cached briefly: this runs on every mouse event, and re-reading the
+        calibration file per event is enough to make the pointer stutter.
         """
         rect = ph_screen.client_rect_screen(self.hwnd) if self.hwnd else None
         if not rect:
             return None
+
+        cached = getattr(self, "_video_cache", None)
+        if cached and cached[0] == rect and time.monotonic() - cached[2] < 2.0:
+            return cached[1]
+
         _left, _top, cw, ch = rect
         calib = ph_board.load_calib()
         want = float(calib["screen_w"]) / float(calib["screen_h"] or 1)
         have = float(cw) / float(ch or 1)
         if abs(have - want) < 0.01:
-            return (0, 0, cw, ch)
-        if have > want:                      # window too wide: bars left/right
+            video = (0, 0, cw, ch)
+        elif have > want:                     # window too wide: bars left/right
             w = int(round(ch * want))
-            return ((cw - w) // 2, 0, w, ch)
-        h = int(round(cw / want))            # window too tall: bars top/bottom
-        return (0, (ch - h) // 2, cw, h)
+            video = ((cw - w) // 2, 0, w, ch)
+        else:                                 # window too tall: bars top/bottom
+            h = int(round(cw / want))
+            video = (0, (ch - h) // 2, cw, h)
+
+        self._video_cache = (rect, video, time.monotonic())
+        return video
 
     def _auto_gain(self) -> float:
         """HID units per window pixel, so one window pixel moves one phone point.
