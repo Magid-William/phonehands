@@ -638,11 +638,22 @@ class ScrcpyController:
         self.running = True
         self._hook_thread_id = kernel32.GetCurrentThreadId()
 
-        kb_cb = HOOKPROC(self._on_key)
-        ms_cb = HOOKPROC(self._on_mouse)
-
-        kb_hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, kb_cb, None, 0)
-        ms_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, ms_cb, None, 0)
+        kb_hook = None
+        ms_hook = None
+        if self.no_control:
+            # Mirror-only runs must not install global hooks at all: no filtering,
+            # no swallowed input, no cursor games.
+            print("[phonehands] Mirror-only mode: input control is disabled.")
+        else:
+            kb_cb = HOOKPROC(self._on_key)
+            ms_cb = HOOKPROC(self._on_mouse)
+            kb_hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, kb_cb, None, 0)
+            ms_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, ms_cb, None, 0)
+            if not kb_hook or not ms_hook:
+                raise RuntimeError(
+                    "could not install low-level input hooks; close other input-hooking tools "
+                    "and try again"
+                )
 
         flush_t = threading.Thread(target=self._flush_worker, daemon=True)
         flush_t.start()
@@ -656,18 +667,19 @@ class ScrcpyController:
 
             threading.Thread(target=_watch_proc, daemon=True).start()
 
-        print(
-            f"[phonehands] Controller active (pointer_mode={self.pointer_mode}).\n"
-            "  Shortcuts while UxPlay window is focused:\n"
-            "    Click in window : Capture mouse (relative mode) or Tap (absolute mode)\n"
-            "    ESC / MiddleBtn : Release captured mouse\n"
-            "    Right-Click / F1: iOS Home Screen\n"
-            "    Ctrl+Space / F2 : iOS Spotlight Search\n"
-            "    Ctrl+Wheel/Drag : Zoom in / out\n"
-            "    F3 / F4         : Volume Down / Up\n"
-            "    F5              : Save screenshot PNG\n"
-            "    F6              : Toggle Relative Capture <-> Absolute 1:1 Pointer mode"
-        )
+        if not self.no_control:
+            print(
+                f"[phonehands] Controller active (pointer_mode={self.pointer_mode}).\n"
+                "  Shortcuts while UxPlay window is focused:\n"
+                "    Click in window : Capture mouse (relative mode) or Tap (absolute mode)\n"
+                "    ESC / MiddleBtn : Release captured mouse\n"
+                "    Right-Click / F1: iOS Home Screen\n"
+                "    Ctrl+Space / F2 : iOS Spotlight Search\n"
+                "    Ctrl+Wheel/Drag : Zoom in / out\n"
+                "    F3 / F4         : Volume Down / Up\n"
+                "    F5              : Save screenshot PNG\n"
+                "    F6              : Toggle Relative Capture <-> Absolute 1:1 Pointer mode"
+            )
 
         msg = wintypes.MSG()
         try:
