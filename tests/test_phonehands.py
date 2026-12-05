@@ -125,6 +125,9 @@ class TestPhoneHands(unittest.TestCase):
         doctor = parser.parse_args(["doctor"])
         self.assertEqual(doctor.subcommand, "doctor")
 
+        selftest = parser.parse_args(["selftest"])
+        self.assertEqual(selftest.subcommand, "selftest")
+
     def test_mcp_tool_schemas(self):
         names = {t["name"] for t in TOOLS}
         expected = {

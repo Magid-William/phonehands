@@ -181,6 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_doc.add_argument("--port", help="Explicit serial port.")
 
+    # phonehands selftest
+    p_self = sub.add_parser(
+        "selftest",
+        help="Exercise the firmware protocol without pressing anything on the phone.",
+    )
+    p_self.add_argument("--port", help="Explicit serial port.")
+
     # Scriptable one-shot input commands
     p_tap = sub.add_parser("tap", help="Tap a screen point (iOS points).")
     p_tap.add_argument("x", type=float)
@@ -342,6 +349,60 @@ def _one_shot(args) -> int:
         return 1
 
 
+def _selftest(port: str | None) -> int:
+    """Exercise the firmware protocol using only non-destructive operations.
+
+    Nothing here clicks, types or scrolls: it verifies that the board answers,
+    arms, moves its (invisible) pointer, accepts an absolute report and disarms.
+    """
+    steps: list[tuple[str, dict]] = []
+    failures = 0
+
+    try:
+        with ph_board.Board(port=port) as b:
+            def step(label: str, fn) -> None:
+                nonlocal failures
+                try:
+                    result = fn()
+                    ok = bool(result.get("ok", True)) if isinstance(result, dict) else True
+                    if not ok:
+                        failures += 1
+                    steps.append(
+                        {"step": label, "ok": ok, "reply": result}
+                    )
+                except Exception as exc:
+                    failures += 1
+                    steps.append({"step": label, "ok": False, "error": str(exc)})
+
+            step("ping", lambda: b.command("ping"))
+            step("arm", lambda: b.arm(30))
+            step("move 0,0", lambda: b.move(0, 0))
+            step("abs_move 5000,5000", lambda: b.abs_move(5000, 5000))
+            step("abs_move 0,0", lambda: b.abs_move(0, 0))
+            step("home", lambda: b.home())
+            step("disarm", lambda: b.disarm())
+            step("panic", lambda: b.panic())
+            steps.append(
+                {
+                    "step": "firmware",
+                    "ok": True,
+                    "info": {
+                        "port": b.port,
+                        "fw": b.info.get("fw"),
+                        "mode": b.info.get("mode"),
+                        "ble": b.info.get("ble"),
+                    },
+                }
+            )
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+        return 1
+
+    print(json.dumps({"steps": steps, "failures": failures}, indent=2))
+    print("selftest:", "ok" if failures == 0 else f"{failures} failure(s)")
+    return 0 if failures == 0 else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -384,6 +445,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.subcommand == "doctor":
         return _doctor(args.port)
+
+    if args.subcommand == "selftest":
+        return _selftest(args.port)
 
     if args.subcommand in ("tap", "swipe", "type", "key", "press", "zoom", "scroll"):
         return _one_shot(args)

@@ -159,6 +159,7 @@ Scrcpy-shaped flags, so muscle memory carries over.
 phonehands [options]                 Launch mirror + interactive control
 phonehands status                    Print dongle & BLE status as JSON
 phonehands doctor                    Check dongle, BLE, UxPlay, mirror, calibration
+phonehands selftest                  Exercise the firmware protocol, pressing nothing
 phonehands flash                     Install firmware onto the CIRCUITPY drive
 phonehands bundle-firmware           Build a distributable firmware zip
 phonehands screenshot -o shot.png    Grab one frame of the mirror
