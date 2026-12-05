@@ -73,6 +73,15 @@ phonehands flash
 `boot.py`, `code.py`, `settings.toml`, and the `lib/` dependencies. It refuses to touch any drive
 that is not CircuitPython.
 
+Choose how the absolute pointer is advertised while flashing, if the default does not suit your
+phone (see [docs/ios-setup.md](docs/ios-setup.md#verifying-the-pointer-with-a-number)):
+
+```sh
+phonehands flash --abs mouse        # default: absolute mouse axes
+phonehands flash --abs digitizer    # touch-screen style; try if absolute taps are ignored
+phonehands flash --abs off          # no absolute report at all
+```
+
 Prefer to do it by hand? Download `phonehands-circuitpython-bundle.zip` from
 [Releases](https://github.com/Magid-William/phonehands/releases) and unzip it straight onto the
 `CIRCUITPY` drive.

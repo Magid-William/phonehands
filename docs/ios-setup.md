@@ -94,3 +94,33 @@ phonehands works without it. See [architecture.md](architecture.md) for the trad
 - [ ] Do Not Disturb **on**
 - [ ] Auto-Lock **Never**
 - [ ] Screen Mirroring started
+- [ ] `phonehands doctor` says `all good`
+- [ ] `phonehands abs-probe` run against a canvas (optional, decides pointer mode)
+
+## Verifying the pointer, with a number
+
+`phonehands abs-probe` taps three known points and measures where the ink landed:
+
+```
+phonehands abs-probe
+{
+  "abs_flavour": "mouse",
+  "probes": [
+    {"asked_points": [103.5, 268.8], "landed_points": [104.1, 270.2],
+     "error_points": [0.6, 1.4], "within_20pt": true},
+    ...
+  ],
+  "honoured": 3,
+  "verdict": "absolute pointer works"
+}
+```
+
+- `honoured: 3` → absolute clicks are trustworthy; `pointer_mode = absolute` is the right default.
+- `honoured: 0` → iOS is ignoring or reinterpreting the report. Try
+  `phonehands flash --abs digitizer`, re-pair, and run it again. If that fails too, stay on
+  `relative` and rely on Full Keyboard Access for anything exact.
+- `mixed`, or large errors only on long distances → the pointer is accelerated, not absolute;
+  treat it as relative.
+
+It needs a surface that leaves a mark where you touch, because the AssistiveTouch pointer fades
+before AirPlay can deliver it. A Google Keep drawing note is ideal.
