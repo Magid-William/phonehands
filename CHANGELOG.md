@@ -20,6 +20,9 @@
   fallback if iOS ignores absolute mouse reports.
 - Firmware reports its absolute-pointer flavour (`abs`) in `ping`/`status`, so scripts can tell
   which descriptor the board is advertising.
+- **`phonehands abs-probe`**: taps three known points and measures where the ink actually landed,
+  so "does iOS honour absolute taps, and how far off?" has a numeric answer instead of a guess.
+  Requires the mirror and a canvas that marks taps (the Keep drawing surface works).
 
 ## 0.2.0
 

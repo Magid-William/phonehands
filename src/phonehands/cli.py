@@ -199,6 +199,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_self.add_argument("--port", help="Explicit serial port.")
 
+    # phonehands abs-probe
+    p_abs = sub.add_parser(
+        "abs-probe",
+        help="Measure whether iOS honours absolute taps, and how far off they land.",
+    )
+    p_abs.add_argument("--port", help="Explicit serial port.")
+    p_abs.add_argument(
+        "--settle",
+        type=float,
+        default=1.8,
+        help="Seconds to wait for AirPlay to show each tap (default 1.8).",
+    )
+    p_abs.add_argument(
+        "--threshold",
+        type=int,
+        default=60,
+        help="Brightness delta that counts as new ink (default 60).",
+    )
+    p_abs.add_argument(
+        "--keep",
+        action="store_true",
+        help="Keep the probe screenshots for inspection.",
+    )
+
     # Scriptable one-shot input commands
     p_tap = sub.add_parser("tap", help="Tap a screen point (iOS points).")
     p_tap.add_argument("x", type=float)
@@ -415,6 +439,106 @@ def _selftest(port: str | None) -> int:
     return 0 if failures == 0 else 1
 
 
+def _abs_probe(port: str | None, settle: float, threshold: int, keep: bool) -> int:
+    """Tap known normalized points and measure where the ink actually appears.
+
+    The AssistiveTouch pointer fades faster than AirPlay can carry it, so the
+    pointer itself cannot be found in a screenshot. Ink does not fade: each tap
+    leaves a mark, and the centroid of the new ink gives the real landing point.
+    A large, consistent error means iOS is not honouring the absolute report.
+    """
+    import shutil as _shutil
+    import tempfile
+
+    import numpy as np
+    from PIL import Image
+
+    targets = [(0.25, 0.30), (0.50, 0.50), (0.75, 0.70)]
+    workdir = tempfile.mkdtemp(prefix="phonehands-absprobe-")
+    results: list[dict] = []
+    honoured = 0
+    abs_kind = None
+
+    try:
+        calib = ph_board.load_calib()
+        with ph_board.Board(port=port) as b:
+            abs_kind = b.info.get("abs")
+            b.arm(300)
+            try:
+                prev_path = ph_screen.grab(os.path.join(workdir, "p0.png"))
+                for i, (fx, fy) in enumerate(targets, start=1):
+                    want_x = round(fx * calib["screen_w"], 1)
+                    want_y = round(fy * calib["screen_h"], 1)
+                    b.abs_tap(int(round(fx * 10000)), int(round(fy * 10000)))
+                    time.sleep(settle)
+                    shot = ph_screen.grab(os.path.join(workdir, f"p{i}.png"))
+
+                    a = np.asarray(Image.open(prev_path).convert("L")).astype(np.int16)
+                    c = np.asarray(Image.open(shot).convert("L")).astype(np.int16)
+                    if a.shape != c.shape:
+                        raise RuntimeError(f"frame size changed: {a.shape} vs {c.shape}")
+                    d = c - a
+                    d[:70, :] = 0                       # title bar and status bar
+                    ys, xs = np.nonzero(d > threshold)
+                    entry: dict = {"asked_points": [want_x, want_y]}
+                    if xs.size < 20:
+                        entry["landed_points"] = None
+                        entry["error"] = "no ink appeared (nothing was drawn, or AirPlay lagged)"
+                    else:
+                        img = Image.open(shot)
+                        w, h = img.size
+                        img.close()
+                        sx = w / calib["screen_w"]
+                        sy = (h - 26) / calib["screen_h"]
+                        got_x = float(xs.mean()) / sx
+                        got_y = (float(ys.mean()) - 26) / sy
+                        err_x = got_x - want_x
+                        err_y = got_y - want_y
+                        within = abs(err_x) <= 20 and abs(err_y) <= 20
+                        if within:
+                            honoured += 1
+                        entry["landed_points"] = [round(got_x, 1), round(got_y, 1)]
+                        entry["error_points"] = [round(err_x, 1), round(err_y, 1)]
+                        entry["within_20pt"] = within
+                    results.append(entry)
+                    prev_path = shot
+            finally:
+                try:
+                    b.disarm()
+                except Exception:
+                    pass
+    finally:
+        if not keep:
+            _shutil.rmtree(workdir, ignore_errors=True)
+        else:
+            print(f"screenshots kept in {workdir}", file=sys.stderr)
+
+    verdict = (
+        "absolute pointer works"
+        if honoured == len(targets)
+        else ("absolute pointer is being ignored or reinterpreted" if honoured == 0 else "mixed")
+    )
+    print(
+        json.dumps(
+            {
+                "abs_flavour": abs_kind,
+                "screen": [calib["screen_w"], calib["screen_h"]],
+                "probes": results,
+                "honoured": honoured,
+                "verdict": verdict,
+                "next": (
+                    "keep pointer_mode=absolute"
+                    if honoured == len(targets)
+                    else "try `phonehands flash --abs digitizer` and re-pair, "
+                    "or set pointer_mode=relative"
+                ),
+            },
+            indent=2,
+        )
+    )
+    return 0 if honoured == len(targets) else 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -461,6 +585,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.subcommand == "selftest":
         return _selftest(args.port)
+
+    if args.subcommand == "abs-probe":
+        return _abs_probe(args.port, args.settle, args.threshold, args.keep)
 
     if args.subcommand in ("tap", "swipe", "type", "key", "press", "zoom", "scroll"):
         return _one_shot(args)
