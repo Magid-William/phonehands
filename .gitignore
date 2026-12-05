@@ -14,3 +14,6 @@ venv/
 *.uf2
 bridge/calib.json
 tmp/
+
+# Firmware copy injected at build time
+src/phonehands/_firmware/

@@ -51,6 +51,9 @@ Issues = "https://github.com/Magid-William/phonehands/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+phonehands = ["_firmware/*.py", "_firmware/lib/**/*.py", "_firmware/lib/*.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

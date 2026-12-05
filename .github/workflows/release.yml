@@ -27,22 +27,27 @@ jobs:
         run: |
           python -c "import ast; ast.parse(open('firmware/boot.py', encoding='utf-8').read()); ast.parse(open('firmware/code.py', encoding='utf-8').read()); print('Firmware syntax OK')"
 
+      - name: Install package and build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev]"
+
       - name: Run unit tests
-        env:
-          PYTHONPATH: src
         run: |
           python -m unittest discover -s tests -v
 
       - name: Build CircuitPython Firmware Bundle
-        env:
-          PYTHONPATH: src
         run: |
           python -m phonehands bundle-firmware -o dist/phonehands-circuitpython-bundle.zip
 
-      - name: Install build & packaging dependencies
+      - name: Embed firmware in the package (for wheel/sdist)
         run: |
-          python -m pip install --upgrade pip build pyinstaller
-          python -m pip install .
+          $dest = "src/phonehands/_firmware"
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item "firmware/boot.py","firmware/code.py" $dest -Force
+          Copy-Item "firmware/lib" "$dest/lib" -Recurse -Force
+          Get-ChildItem $dest -Recurse | Measure-Object | Select-Object -ExpandProperty Count
 
       - name: Build Python Wheel and Source Distribution
         run: |

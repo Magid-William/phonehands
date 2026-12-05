@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import string
+import sys
 import zipfile
 from pathlib import Path
 
@@ -16,13 +17,20 @@ DEFAULT_FW_DIR = REPO_ROOT / "firmware"
 
 def find_firmware_source() -> Path:
     """Locate the firmware directory in either a repo clone or installed environment."""
+    env = os.environ.get("PHONEHANDS_FIRMWARE")
+    if env and (Path(env) / "code.py").is_file():
+        return Path(env)
     if DEFAULT_FW_DIR.is_dir() and (DEFAULT_FW_DIR / "code.py").is_file():
         return DEFAULT_FW_DIR
     pkg_fw = Path(__file__).resolve().parent / "_firmware"
     if pkg_fw.is_dir() and (pkg_fw / "code.py").is_file():
         return pkg_fw
+    share = Path(sys.prefix) / "share" / "phonehands" / "firmware"
+    if share.is_dir() and (share / "code.py").is_file():
+        return share
     raise FileNotFoundError(
-        "Could not locate firmware directory containing boot.py and code.py."
+        "Could not locate firmware directory containing boot.py and code.py. "
+        "Set PHONEHANDS_FIRMWARE to the firmware/ path of a phonehands checkout."
     )
 
 
