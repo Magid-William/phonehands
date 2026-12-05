@@ -27,6 +27,15 @@ jobs:
         run: |
           python -c "import ast; ast.parse(open('firmware/boot.py', encoding='utf-8').read()); ast.parse(open('firmware/code.py', encoding='utf-8').read()); print('Firmware syntax OK')"
 
+      - name: Embed firmware in the package (so wheels are self-contained)
+        run: |
+          $dest = "src/phonehands/_firmware"
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item "firmware/boot.py", "firmware/code.py" $dest -Force
+          Copy-Item "firmware/lib" "$dest/lib" -Recurse -Force
+          Write-Host "embedded $((Get-ChildItem $dest -Recurse -File).Count) firmware files"
+
       - name: Install package and build dependencies
         run: |
           python -m pip install --upgrade pip
@@ -36,30 +45,37 @@ jobs:
         run: |
           python -m unittest discover -s tests -v
 
-      - name: Build CircuitPython Firmware Bundle
+      - name: Verify CLI entry points
+        run: |
+          phonehands --version
+          phonehands --help | Select-Object -First 5
+          phonehands status; if ($LASTEXITCODE -ne 0) { Write-Host "no dongle attached (expected on CI)" }
+
+      - name: Build CircuitPython firmware bundle
         run: |
           python -m phonehands bundle-firmware -o dist/phonehands-circuitpython-bundle.zip
+          Get-Item dist/phonehands-circuitpython-bundle.zip | Select-Object Name, Length
 
-      - name: Embed firmware in the package (for wheel/sdist)
+      - name: Check tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          $dest = "src/phonehands/_firmware"
-          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Copy-Item "firmware/boot.py","firmware/code.py" $dest -Force
-          Copy-Item "firmware/lib" "$dest/lib" -Recurse -Force
-          Get-ChildItem $dest -Recurse | Measure-Object | Select-Object -ExpandProperty Count
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $ver = python -c "import phonehands; print(phonehands.__version__)"
+          Write-Host "tag=$tag package=$ver"
+          if ($tag -ne $ver) { throw "Tag v$tag does not match package version $ver" }
 
-      - name: Build Python Wheel and Source Distribution
+      - name: Build Python wheel and source distribution
         run: |
           python -m build --outdir dist
 
-      - name: Build Standalone Windows Executables (PyInstaller)
+      - name: Build standalone Windows executables
         run: |
-          pyinstaller --noconfirm --clean --onefile --name phonehands --paths src src/phonehands/__main__.py
-          pyinstaller --noconfirm --clean --onefile --name phonehands-mcp --paths src src/phonehands/mcp_server.py
-          Compress-Archive -Path dist/phonehands.exe, dist/phonehands-mcp.exe, README.md, LICENSE -DestinationPath dist/phonehands-windows-x64.zip -Force
+          pyinstaller --noconfirm --clean --onefile --name phonehands --paths src packaging/phonehands_entry.py
+          pyinstaller --noconfirm --clean --onefile --name phonehands-mcp --paths src packaging/phonehands_mcp_entry.py
+          Compress-Archive -Path dist/phonehands.exe, dist/phonehands-mcp.exe, README.md, LICENSE `
+            -DestinationPath dist/phonehands-windows-x64.zip -Force
 
-      - name: Upload Build Artifacts
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: phonehands-artifacts
@@ -69,16 +85,21 @@ jobs:
             dist/*.whl
             dist/*.tar.gz
 
-      - name: Create GitHub Release (on tag push)
+      - name: Smoke-test the built executable
+        run: |
+          .\dist\phonehands.exe --version
+          .\dist\phonehands-mcp.exe --help 2>$null; if ($LASTEXITCODE -ne 0) { Write-Host "mcp server waits on stdin (expected)" }
+
+      - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
           gh release create $tag `
-            dist/phonehands-windows-x64.zip `
-            dist/phonehands-circuitpython-bundle.zip `
-            dist/*.whl `
-            dist/*.tar.gz `
+            "dist/phonehands-windows-x64.zip#Windows executables (no Python required)" `
+            "dist/phonehands-circuitpython-bundle.zip#CircuitPython firmware bundle (drag-and-drop onto CIRCUITPY)" `
+            (Get-ChildItem dist/*.whl | ForEach-Object { "$($_.FullName)#Python wheel" }) `
+            (Get-ChildItem dist/*.tar.gz | ForEach-Object { "$($_.FullName)#Source distribution" }) `
             --title "PhoneHands $tag" `
             --generate-notes

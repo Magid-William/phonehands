@@ -174,7 +174,172 @@ def build_parser() -> argparse.ArgumentParser:
     # phonehands mcp
     sub.add_parser("mcp", help="Run the stdio MCP server for AI agents.")
 
+    # phonehands doctor
+    p_doc = sub.add_parser(
+        "doctor",
+        help="Check the whole setup: dongle, BLE, UxPlay, mirror window, calibration.",
+    )
+    p_doc.add_argument("--port", help="Explicit serial port.")
+
+    # Scriptable one-shot input commands
+    p_tap = sub.add_parser("tap", help="Tap a screen point (iOS points).")
+    p_tap.add_argument("x", type=float)
+    p_tap.add_argument("y", type=float)
+    p_tap.add_argument("--mode", choices=("relative", "absolute"))
+    p_tap.add_argument("--port")
+
+    p_swipe = sub.add_parser("swipe", help="Drag between two screen points.")
+    p_swipe.add_argument("x0", type=float)
+    p_swipe.add_argument("y0", type=float)
+    p_swipe.add_argument("x1", type=float)
+    p_swipe.add_argument("y1", type=float)
+    p_swipe.add_argument("--ms", type=int, default=250)
+    p_swipe.add_argument("--mode", choices=("relative", "absolute"))
+    p_swipe.add_argument("--port")
+
+    p_type = sub.add_parser("type", help="Type text into the focused field.")
+    p_type.add_argument("text")
+    p_type.add_argument("--port")
+
+    p_key = sub.add_parser("key", help="Press a key, e.g. `key enter` or `key h --mods cmd`.")
+    p_key.add_argument("key")
+    p_key.add_argument(
+        "--mods",
+        default="",
+        help="Comma-separated modifiers: cmd,ctrl,shift,alt",
+    )
+    p_key.add_argument("--port")
+
+    p_press = sub.add_parser("press", help="Convenience buttons: home, volume_up, volume_down, lock.")
+    p_press.add_argument("action", choices=("home", "volume_up", "volume_down", "mute", "lock", "play_pause"))
+    p_press.add_argument("--port")
+
+    p_zoom = sub.add_parser("zoom", help="Zoom in (--in) or out (--out).")
+    group = p_zoom.add_mutually_exclusive_group()
+    group.add_argument("--in", dest="zoom_in", action="store_true", help="Zoom in (default).")
+    group.add_argument("--out", dest="zoom_out", action="store_true", help="Zoom out.")
+    p_zoom.add_argument("--ms", type=int, default=300)
+    p_zoom.add_argument("--port")
+
+    p_scroll = sub.add_parser("scroll", help="Scroll the current view (negative = up).")
+    p_scroll.add_argument("dy", type=int)
+    p_scroll.add_argument("--port")
+
     return parser
+
+
+def _doctor(port: str | None) -> int:
+    """Report on every link in the chain, so setup problems are obvious."""
+    import importlib
+
+    ok = True
+    report: dict[str, object] = {}
+
+    for mod in ("serial", "PIL", "numpy"):
+        try:
+            importlib.import_module(mod)
+            report[mod] = "ok"
+        except Exception as exc:
+            report[mod] = f"missing ({exc})"
+            ok = False
+
+    try:
+        import windows_capture  # noqa: F401
+        report["windows_capture"] = "ok"
+    except Exception as exc:
+        report["windows_capture"] = f"missing ({exc}) — screenshots unavailable"
+        ok = False
+
+    try:
+        uxplay = ph_scrcpy.find_uxplay_binary(None)
+        report["uxplay"] = uxplay
+    except Exception as exc:
+        report["uxplay"] = f"not found ({exc})"
+        ok = False
+
+    try:
+        b = ph_board.Board(port=port)
+        info = b.status()
+        report["dongle"] = {
+            "port": b.port,
+            "fw": info.get("fw"),
+            "mode": info.get("mode"),
+            "ble_connected": info.get("ble"),
+        }
+        if not info.get("ble"):
+            report["ble_hint"] = "Board is not connected to the phone: pair PhoneHands in Bluetooth settings."
+            ok = False
+        b.close()
+    except Exception as exc:
+        report["dongle"] = f"not found ({exc})"
+        ok = False
+
+    calib = ph_board.load_calib()
+    report["calibration"] = {
+        "path": ph_board.CALIB_PATH,
+        "pointer_mode": calib.get("pointer_mode"),
+        "screen": [calib["screen_w"], calib["screen_h"]],
+    }
+
+    win = ph_screen.find_window()
+    if win is None:
+        report["mirror_window"] = "not found — start Screen Mirroring on the phone"
+    else:
+        hwnd, title, rect = win
+        client = ph_screen.client_rect_screen(hwnd)
+        report["mirror_window"] = {
+            "title": title,
+            "window": rect,
+            "client": client,
+        }
+
+    print(json.dumps(report, indent=2))
+    print("doctor:", "all good" if ok else "problems found (see above)")
+    return 0 if ok else 1
+
+
+def _one_shot(args) -> int:
+    """Run a single input action without the interactive controller."""
+    mods = [m.strip() for m in (getattr(args, "mods", "") or "").split(",") if m.strip()]
+    try:
+        with ph_board.Board(port=getattr(args, "port", None)) as b:
+            b.arm(120)
+            calib = ph_board.load_calib()
+            mode = getattr(args, "mode", None)
+            if mode:
+                calib["pointer_mode"] = mode
+
+            if args.subcommand == "tap":
+                result = b.tap_at(args.x, args.y, calib=calib)
+            elif args.subcommand == "swipe":
+                result = b.swipe_at(args.x0, args.y0, args.x1, args.y1, ms=args.ms, calib=calib)
+            elif args.subcommand == "type":
+                result = b.type_text(args.text)
+            elif args.subcommand == "key":
+                result = b.key(key=args.key, mods=mods or None)
+            elif args.subcommand == "press":
+                codes = {
+                    "home": 0x0040,
+                    "volume_up": 0x00E9,
+                    "volume_down": 0x00EA,
+                    "mute": 0x00E2,
+                    "lock": 0x0030,
+                    "play_pause": 0x00CD,
+                }
+                result = b.consumer(codes[args.action])
+            elif args.subcommand == "zoom":
+                result = b.zoom(dy=200 if getattr(args, "zoom_out", False) else -200, ms=args.ms)
+            elif args.subcommand == "scroll":
+                result = b.scroll(dy=args.dy)
+            else:  # pragma: no cover - argparse prevents this
+                raise ValueError(args.subcommand)
+
+            b.disarm()
+        print(json.dumps(result, default=str))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
+        return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -216,6 +381,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         path = ph_screen.grab(args.output)
         print(path)
         return 0
+
+    if args.subcommand == "doctor":
+        return _doctor(args.port)
+
+    if args.subcommand in ("tap", "swipe", "type", "key", "press", "zoom", "scroll"):
+        return _one_shot(args)
 
     # Default interactive scrcpy-like session
     uxplay_proc: subprocess.Popen | None = None

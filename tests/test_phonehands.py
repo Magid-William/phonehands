@@ -5,10 +5,13 @@ Works with both `python -m unittest` (stdlib) and `pytest`.
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from phonehands import __version__
 from phonehands.board import _norm_coord
@@ -94,6 +97,33 @@ class TestPhoneHands(unittest.TestCase):
 
         args_mcp = parser.parse_args(["mcp"])
         self.assertEqual(args_mcp.subcommand, "mcp")
+
+    def test_cli_parser_one_shot_commands(self):
+        parser = build_parser()
+
+        tap = parser.parse_args(["tap", "207", "448"])
+        self.assertEqual((tap.subcommand, tap.x, tap.y), ("tap", 207.0, 448.0))
+
+        swipe = parser.parse_args(["swipe", "1", "2", "3", "4", "--ms", "200"])
+        self.assertEqual(swipe.ms, 200)
+
+        typed = parser.parse_args(["type", "hallo world"])
+        self.assertEqual(typed.text, "hallo world")
+
+        key = parser.parse_args(["key", "h", "--mods", "cmd,shift"])
+        self.assertEqual(key.mods, "cmd,shift")
+
+        press = parser.parse_args(["press", "home"])
+        self.assertEqual(press.action, "home")
+
+        zoom_in = parser.parse_args(["zoom", "--in"])
+        self.assertTrue(zoom_in.zoom_in)
+
+        scroll = parser.parse_args(["scroll", "-5"])
+        self.assertEqual(scroll.dy, -5)
+
+        doctor = parser.parse_args(["doctor"])
+        self.assertEqual(doctor.subcommand, "doctor")
 
     def test_mcp_tool_schemas(self):
         names = {t["name"] for t in TOOLS}

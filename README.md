@@ -158,11 +158,32 @@ Scrcpy-shaped flags, so muscle memory carries over.
 ```
 phonehands [options]                 Launch mirror + interactive control
 phonehands status                    Print dongle & BLE status as JSON
+phonehands doctor                    Check dongle, BLE, UxPlay, mirror, calibration
 phonehands flash                     Install firmware onto the CIRCUITPY drive
 phonehands bundle-firmware           Build a distributable firmware zip
 phonehands screenshot -o shot.png    Grab one frame of the mirror
 phonehands mcp                       Run the MCP stdio server for AI agents
 ```
+
+### Scriptable one-shot input
+
+For shells and scripts — no window, no hooks, just the dongle:
+
+```sh
+phonehands tap 207 448                  # tap the middle of the screen
+phonehands swipe 207 700 207 300 --ms 200
+phonehands type "hallo world"
+phonehands key enter
+phonehands key h --mods cmd             # Cmd+H = Home
+phonehands key space --mods cmd         # Spotlight
+phonehands press home                   # consumer control Home
+phonehands press volume_up
+phonehands zoom --in                    # double-tap-drag zoom in
+phonehands zoom --out
+phonehands scroll -5                    # scroll down (content up)
+```
+
+Each command arms the dongle, performs exactly one action, then disarms.
 
 | Flag | Meaning |
 |---|---|
@@ -297,11 +318,15 @@ Newline-delimited JSON over the USB CDC data port; one reply per command.
 |---|---|
 | `no phonehands board found` | Is the board plugged in? Another program may hold the port — close serial monitors. |
 | No pointer on the phone | **AssistiveTouch is off.** Settings → Accessibility → Touch. |
+| Pointer moves but ignores absolute clicks | iOS cached the old HID descriptor. **Forget the device** in Settings → Bluetooth, then re-pair. Firmware updates that change the descriptor need this once. |
 | Mirror window missing | The phone went to sleep. Screen Mirroring must be re-enabled after sleep. |
 | Mirror shows but input does nothing | UxPlay window not focused, or the board isn't armed. Run `phonehands status`. |
 | Typed text is wrong | Firmware sends US-layout HID; set the phone's hardware keyboard layout to US. |
 | `no window matching 'AirPlay Video Stream'` | UxPlay not running, or it's minimized. |
 | Screenshot is black | Windows Graphics Capture unavailable — Windows 10 build 1903+ required. |
+| Cursor feels too slow/fast | `--sensitivity 1.5`, or tune *Pointer speed* in AssistiveTouch. |
+
+Run `phonehands doctor` first — it checks every link and prints what is missing.
 
 ---
 
