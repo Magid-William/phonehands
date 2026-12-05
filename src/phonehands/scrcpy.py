@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -272,6 +273,7 @@ class ScrcpyController:
         self._lbutton_down = False
         self._hook_thread_id: int | None = None
         self._last_scan = 0.0
+        self._queue: "queue.Queue" = queue.Queue()
 
     def _is_target_foreground(self) -> bool:
         # EnumWindows is far too slow to run on every mouse-move event, so the
@@ -330,7 +332,37 @@ class ScrcpyController:
             user32.ShowCursor(True)
             print("[phonehands] Mouse released.")
 
+    def _worker(self) -> None:
+        """Single serial worker: keeps every command in the exact order it happened.
+
+        One thread per event would be simpler, but threads acquire the board in a
+        nondeterministic order — which reorders characters while typing and lands
+        clicks before the moves that position them.
+        """
+        while self.running:
+            try:
+                item = self._queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if item is None:
+                break
+            fn, _droppable = item
+            self._send_async(fn)
+
+    def _enqueue(self, fn: Callable[[ph_board.Board], None], droppable: bool = False) -> None:
+        """Queue one board action, in order.
+
+        `droppable` actions (raw mouse motion) are discarded rather than queued
+        without bound if the BLE link falls behind; clicks and keys never are.
+        """
+        if self.no_control or self.board is None:
+            return
+        if droppable and self._queue.qsize() > 48:
+            return
+        self._queue.put((fn, droppable))
+
     def _send_async(self, fn: Callable[[ph_board.Board], None]) -> None:
+        """Run a board action on the worker thread. Never call from a hook."""
         if self.no_control or self.board is None:
             return
         b = self.board
@@ -353,10 +385,10 @@ class ScrcpyController:
                 continue
             self._accum_dx -= dx
             self._accum_dy -= dy
-            # Clamp per-tick step to keep BLE queue healthy
+            # Clamp per-tick step to keep the BLE queue healthy
             dx = max(-127, min(127, dx))
             dy = max(-127, min(127, dy))
-            self._send_async(lambda b, x=dx, y=dy: b.move(x, y))
+            self._enqueue(lambda b, x=dx, y=dy: b.move(x, y), droppable=True)
 
     def _on_key(self, n_code: int, w_param: int, l_param: int) -> int:
         if n_code == HC_ACTION and not self.no_control and self._is_target_foreground():
@@ -373,35 +405,19 @@ class ScrcpyController:
             if is_down:
                 if vk == VK_F1 or (vk == VK_HOME and _vk_pressed(VK_MENU)):
                     # iOS Home button (Consumer Control 0x0040 Menu)
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.consumer(0x0040),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.consumer(0x0040),)
                     return 1
                 if vk == VK_F2 or (vk == VK_SPACE and _vk_pressed(VK_CONTROL)):
                     # Spotlight Search (Cmd + Space)
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.key(code=0x2C, mods=["gui"]),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.key(code=0x2C, mods=["gui"]),)
                     return 1
                 if vk == VK_F3:
                     # Volume Down (0x00EA)
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.consumer(0x00EA),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.consumer(0x00EA),)
                     return 1
                 if vk == VK_F4:
                     # Volume Up (0x00E9)
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.consumer(0x00E9),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.consumer(0x00E9),)
                     return 1
                 if vk == VK_F5:
                     out = f"phonehands_{int(time.time())}.png"
@@ -418,6 +434,13 @@ class ScrcpyController:
                     )
                     print(f"[phonehands] Switched pointer mode to: {self.pointer_mode}")
                     return 1
+
+            # Leave Windows-level shortcuts with Windows. Swallowing these would
+            # trap the user inside the mirror window.
+            if _vk_pressed(VK_LWIN) or _vk_pressed(VK_RWIN):
+                return user32.CallNextHookEx(None, n_code, w_param, l_param)
+            if _vk_pressed(VK_MENU) and vk in (VK_TAB, VK_ESCAPE, 0x73):  # Alt+Tab/Esc/F4
+                return user32.CallNextHookEx(None, n_code, w_param, l_param)
 
             # Ignore standalone modifier presses
             if vk in (
@@ -438,11 +461,7 @@ class ScrcpyController:
                 # Map Windows Ctrl+<shortcut> to iOS Cmd+<shortcut> for natural copy/paste/undo/select-all
                 if _vk_pressed(VK_CONTROL) or _vk_pressed(VK_LWIN) or _vk_pressed(VK_RWIN):
                     mods.append("gui")
-                threading.Thread(
-                    target=self._send_async,
-                    args=(lambda b, c=hid_code, m=mods: b.key(code=c, mods=m),),
-                    daemon=True,
-                ).start()
+                self._enqueue(lambda b, c=hid_code, m=mods: b.key(code=c, mods=m),)
                 return 1
 
         return user32.CallNextHookEx(None, n_code, w_param, l_param)
@@ -492,29 +511,17 @@ class ScrcpyController:
 
                 if w_param == WM_LBUTTONDOWN:
                     self._lbutton_down = True
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.press("left"),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.press("left"),)
                     return 1
 
                 if w_param == WM_LBUTTONUP:
                     self._lbutton_down = False
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.release(),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.release(),)
                     return 1
 
                 if w_param == WM_RBUTTONDOWN:
                     # Right-click = iOS Home Screen
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.consumer(0x0040),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.consumer(0x0040),)
                     return 1
 
                 if w_param == WM_MOUSEWHEEL:
@@ -523,17 +530,9 @@ class ScrcpyController:
                     if _vk_pressed(VK_CONTROL):
                         # Scrcpy-style Ctrl + Wheel = Zoom in/out
                         z_dy = -160 if delta > 0 else 160
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(lambda b, d=z_dy: b.zoom(dy=d, ms=260),),
-                            daemon=True,
-                        ).start()
+                        self._enqueue(lambda b, d=z_dy: b.zoom(dy=d, ms=260),)
                     elif steps:
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(lambda b, s=steps: b.scroll(dy=s),),
-                            daemon=True,
-                        ).start()
+                        self._enqueue(lambda b, s=steps: b.scroll(dy=s),)
                     return 1
 
             # Absolute 1:1 pointer mode (scrcpy direct click/drag inside client area)
@@ -557,35 +556,19 @@ class ScrcpyController:
                     if _vk_pressed(VK_CONTROL):
                         # Ctrl + Click/Drag = Zoom
                         z_dy = int((ny - sy0) * 0.08) if dist > 150 else -180
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(lambda b, d=z_dy: b.zoom(dy=d, ms=280),),
-                            daemon=True,
-                        ).start()
+                        self._enqueue(lambda b, d=z_dy: b.zoom(dy=d, ms=280),)
                     elif dist < 120:
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(lambda b, x=nx, y=ny: b.abs_tap(x, y),),
-                            daemon=True,
-                        ).start()
+                        self._enqueue(lambda b, x=nx, y=ny: b.abs_tap(x, y),)
                     else:
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(
+                        self._enqueue(
                                 lambda b, x0=sx0, y0=sy0, x1=nx, y1=ny, m=dt_ms: b.abs_swipe(
                                     x0, y0, x1, y1, ms=m
                                 ),
-                            ),
-                            daemon=True,
-                        ).start()
+                            )
                     return 1
 
                 if w_param == WM_RBUTTONDOWN:
-                    threading.Thread(
-                        target=self._send_async,
-                        args=(lambda b: b.consumer(0x0040),),
-                        daemon=True,
-                    ).start()
+                    self._enqueue(lambda b: b.consumer(0x0040),)
                     return 1
 
                 if w_param == WM_MOUSEWHEEL:
@@ -593,17 +576,9 @@ class ScrcpyController:
                     steps = max(-10, min(10, int(delta / 40)))
                     if _vk_pressed(VK_CONTROL):
                         z_dy = -160 if delta > 0 else 160
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(lambda b, d=z_dy: b.zoom(dy=d, ms=260),),
-                            daemon=True,
-                        ).start()
+                        self._enqueue(lambda b, d=z_dy: b.zoom(dy=d, ms=260),)
                     elif steps:
-                        threading.Thread(
-                            target=self._send_async,
-                            args=(lambda b, s=steps: b.scroll(dy=s),),
-                            daemon=True,
-                        ).start()
+                        self._enqueue(lambda b, s=steps: b.scroll(dy=s),)
                     return 1
 
         return user32.CallNextHookEx(None, n_code, w_param, l_param)
@@ -621,6 +596,8 @@ class ScrcpyController:
 
         flush_t = threading.Thread(target=self._flush_worker, daemon=True)
         flush_t.start()
+        worker_t = threading.Thread(target=self._worker, daemon=True)
+        worker_t.start()
 
         if uxplay_proc is not None:
             def _watch_proc():
