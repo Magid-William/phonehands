@@ -4,6 +4,19 @@
 
 ### Found on real hardware, and fixed
 
+**iOS binds pointer motion to a single mouse collection.** Advertising an absolute
+mouse collection (Report ID 4) alongside the relative one makes iOS ignore
+relative motion entirely: taps still work, but the pointer stops moving, scroll
+stops, and dragging dies. That was the "I can't drag" bug.
+
+So the two pointer styles are mutually exclusive, and `PH_ABS` now defaults to
+`off` — the plain relative mouse, which is the configuration where dragging,
+scrolling and the visible pointer all behave normally. `--abs mouse` remains
+available for exact tapping when you do not need to drag.
+
+The controller now reads the firmware's advertised flavour and says so on start
+instead of pretending absolute mode will drag.
+
 The absolute pointer was producing strokes instead of taps. Two separate causes,
 both measured on an iPhone XS Max / iOS 18.7:
 
@@ -22,9 +35,12 @@ the button up, pause, press once, then release redundantly. Taps land within
 
 - Absolute taps are **exact**: three requested points landed within 0–2 px, with
   0 stray ink pixels along the paths between them.
-- No digitizer descriptor is needed: iOS honours absolute X/Y on the ordinary
-  Generic Desktop mouse collection. `PH_ABS=digitizer` remains available but is
-  not required.
+- Relative dragging works with the default firmware (`PH_ABS=off`): a paced
+  press/move/release draws, and a drag that starts at the pointer's edge clamps
+  rather than corrupting the canvas.
+- No digitizer descriptor is needed for absolute taps: iOS honours absolute X/Y
+  on the ordinary Generic Desktop mouse collection. `PH_ABS=digitizer` remains
+  available as a fallback shape.
 
 ### Added
 

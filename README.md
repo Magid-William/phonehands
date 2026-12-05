@@ -66,21 +66,24 @@ Install [CircuitPython for the XIAO nRF52840](https://circuitpython.org/board/se
 
 ```sh
 pip install phonehands
-phonehands flash
+phonehands flash            # relative mouse: pointer, drag, scroll all work
 ```
 
 `phonehands flash` finds the `CIRCUITPY` drive, verifies it is CircuitPython, and copies
 `boot.py`, `code.py`, `settings.toml`, and the `lib/` dependencies. It refuses to touch any drive
 that is not CircuitPython.
 
-Choose how the absolute pointer is advertised while flashing, if the default does not suit your
-phone (see [docs/ios-setup.md](docs/ios-setup.md#verifying-the-pointer-with-a-number)):
+**Drag first, exact taps second.** iOS binds pointer motion to a single mouse collection, so the two
+styles are mutually exclusive on one device:
 
 ```sh
-phonehands flash --abs mouse        # default: absolute mouse axes
-phonehands flash --abs digitizer    # touch-screen style; try if absolute taps are ignored
-phonehands flash --abs off          # no absolute report at all
+phonehands flash --abs off          # default: normal mouse — move pointer, click, drag, scroll
+phonehands flash --abs mouse        # exact tap positioning, but dragging stops working
+phonehands flash --abs digitizer    # alternative absolute shape, same trade-off
 ```
+
+Use `--abs off` unless you specifically need pixel-exact taps (for an agent driving the phone, for
+example). See [docs/architecture.md](docs/architecture.md#absolute-taps-and-the-two-timing-bugs-that-hid-it).
 
 Prefer to do it by hand? Download `phonehands-circuitpython-bundle.zip` from
 [Releases](https://github.com/Magid-William/phonehands/releases) and unzip it straight onto the

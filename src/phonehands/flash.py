@@ -65,7 +65,7 @@ def flash_board(
     drive: str | Path | None = None,
     mode: str = "composite",
     include_lib: bool = True,
-    abs_kind: str = "mouse",
+    abs_kind: str = "off",
 ) -> dict:
     """Copy boot.py, code.py, settings.toml, and lib/ onto the target CIRCUITPY drive."""
     fw_src = find_firmware_source()

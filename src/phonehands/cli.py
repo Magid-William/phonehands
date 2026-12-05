@@ -151,11 +151,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--abs",
         dest="abs_kind",
         choices=("mouse", "digitizer", "off"),
-        default="mouse",
+        default="off",
         help=(
-            "How Report ID 4 describes the absolute pointer: 'mouse' (Generic Desktop "
-            "axes, default), 'digitizer' (Touch Screen with tip switch, if iOS ignores "
-            "the mouse flavour), or 'off' (no Report ID 4; descriptor unchanged from fw1)."
+            "How Report ID 4 describes the absolute pointer: 'off' (default; no Report ID 4, "
+            "normal mouse behaviour), 'mouse' (Generic Desktop absolute axes, exact taps but no "
+            "drag), or 'digitizer' (Touch Screen with tip switch)."
         ),
     )
     p_flash.add_argument(

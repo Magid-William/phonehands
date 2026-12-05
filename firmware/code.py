@@ -68,14 +68,18 @@ MOUSE_ONLY_DESCRIPTOR = (
 
 # Absolute pointer (Report ID 4): 1 byte buttons + 16-bit X + 16-bit Y.
 # Two flavours, chosen with PH_ABS in settings.toml:
-#   mouse (default) = Generic Desktop / Mouse with absolute axes. Cheap, and what
-#                     most BLE stacks expect. iOS may apply pointer acceleration.
-#   digitizer       = Digitizer / Touch Screen with tip switch. This is the shape
-#                     iOS natively understands for a direct touch surface, so it
-#                     is the fallback if the mouse flavour is ignored or clamped.
-#   off             = no Report ID 4 at all (descriptor identical to firmware 1,
-#                     so no Bluetooth re-pair is needed after flashing)
-ABS_KIND = (os.getenv("PH_ABS") or "mouse").strip().lower()
+#   off (default)  = no Report ID 4 at all. This matters more than it sounds:
+#                    iOS binds pointer *motion* to a single mouse collection, so
+#                    advertising an absolute one silently disables the relative
+#                    mouse. Taps then still work, but dragging, scrolling and
+#                    pointer movement stop. Keep this off unless you specifically
+#                    need absolute taps.
+#   mouse          = Generic Desktop / Mouse with absolute axes. Exact tap
+#                    positioning, but no drag: iOS ignores motion while the
+#                    absolute button is held.
+#   digitizer      = Digitizer / Touch Screen with tip switch. Fallback shape if
+#                    the mouse flavour is not honoured.
+ABS_KIND = (os.getenv("PH_ABS") or "off").strip().lower()
 
 ABS_MOUSE_EXTENSION = (
     b"\x05\x01"        # Usage Page (Generic Desktop)

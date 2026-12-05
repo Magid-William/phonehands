@@ -650,6 +650,25 @@ class ScrcpyController:
         self.running = True
         self._hook_thread_id = kernel32.GetCurrentThreadId()
 
+        # iOS binds pointer motion to one mouse collection. If the firmware
+        # advertises an absolute pointer, the relative one is ignored: taps work,
+        # dragging does not. Say so instead of failing silently.
+        abs_kind = (self.board.info or {}).get("abs") if self.board is not None else None
+        if abs_kind in ("mouse", "digitizer"):
+            print(
+                f"[phonehands] Firmware advertises an absolute pointer (PH_ABS={abs_kind}).\n"
+                "  iOS then ignores relative motion, so dragging and smooth pointer movement\n"
+                "  will not work. Run `phonehands flash --abs off` for mouse-style control."
+            )
+            if self.pointer_mode == "absolute":
+                print("  Absolute taps will still land exactly; drag will not.")
+        elif self.pointer_mode == "absolute":
+            print(
+                "[phonehands] Absolute pointer requested, but this firmware has none "
+                "(PH_ABS=off). Using relative mode."
+            )
+            self.pointer_mode = "relative"
+
         kb_hook = None
         ms_hook = None
         if self.no_control:

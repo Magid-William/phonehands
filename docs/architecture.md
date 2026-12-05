@@ -94,7 +94,15 @@ Absolute positioning is a different story: iOS honours absolute X/Y on the
 ordinary Generic Desktop mouse collection, with no digitizer descriptor needed.
 Measured on iOS 18, requests land within one or two pixels of the target.
 
-Two *timing* mistakes made this look broken at first:
+**But an absolute collection and a relative one cannot coexist on iOS.** Adding
+Report ID 4 makes iOS bind pointer motion to the absolute collection and ignore
+the relative mouse: taps keep working, while pointer movement, scrolling and
+dragging stop. Since dragging is the more useful half for a human at a mouse,
+`PH_ABS` defaults to `off` — a plain relative mouse. Absolute taps are opt-in for
+when exact positioning matters more than dragging.
+
+Two *timing* mistakes made the absolute path look broken even when it was
+enabled:
 
 1. **A press sent too soon after the position report starts the touch at the old
    location.** The BLE connection interval is 15–30 ms and merges reports sent
