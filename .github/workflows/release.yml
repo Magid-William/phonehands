@@ -1,0 +1,79 @@
+name: CI & Release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate firmware syntax
+        run: |
+          python -c "import ast; ast.parse(open('firmware/boot.py', encoding='utf-8').read()); ast.parse(open('firmware/code.py', encoding='utf-8').read()); print('Firmware syntax OK')"
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m unittest discover -s tests -v
+
+      - name: Build CircuitPython Firmware Bundle
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m phonehands bundle-firmware -o dist/phonehands-circuitpython-bundle.zip
+
+      - name: Install build & packaging dependencies
+        run: |
+          python -m pip install --upgrade pip build pyinstaller
+          python -m pip install .
+
+      - name: Build Python Wheel and Source Distribution
+        run: |
+          python -m build --outdir dist
+
+      - name: Build Standalone Windows Executables (PyInstaller)
+        run: |
+          pyinstaller --noconfirm --clean --onefile --name phonehands --paths src src/phonehands/__main__.py
+          pyinstaller --noconfirm --clean --onefile --name phonehands-mcp --paths src src/phonehands/mcp_server.py
+          Compress-Archive -Path dist/phonehands.exe, dist/phonehands-mcp.exe, README.md, LICENSE -DestinationPath dist/phonehands-windows-x64.zip -Force
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: phonehands-artifacts
+          path: |
+            dist/phonehands-circuitpython-bundle.zip
+            dist/phonehands-windows-x64.zip
+            dist/*.whl
+            dist/*.tar.gz
+
+      - name: Create GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag `
+            dist/phonehands-windows-x64.zip `
+            dist/phonehands-circuitpython-bundle.zip `
+            dist/*.whl `
+            dist/*.tar.gz `
+            --title "PhoneHands $tag" `
+            --generate-notes
