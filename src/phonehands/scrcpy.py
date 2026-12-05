@@ -320,14 +320,57 @@ class ScrcpyController:
         user32.SetCursorPos(cx, cy)
         return (cx, cy)
 
+    def _video_rect(self) -> tuple[int, int, int, int] | None:
+        """Content rect of the mirrored video, in client pixels, minus letterbox bars.
+
+        UxPlay preserves the phone's aspect ratio, so unless the window is exactly
+        that shape there are bars. Mapping the window instead of the video would
+        make absolute taps drift proportionally to the bar size.
+        """
+        rect = ph_screen.client_rect_screen(self.hwnd) if self.hwnd else None
+        if not rect:
+            return None
+        _left, _top, cw, ch = rect
+        calib = ph_board.load_calib()
+        want = float(calib["screen_w"]) / float(calib["screen_h"] or 1)
+        have = float(cw) / float(ch or 1)
+        if abs(have - want) < 0.01:
+            return (0, 0, cw, ch)
+        if have > want:                      # window too wide: bars left/right
+            w = int(round(ch * want))
+            return ((cw - w) // 2, 0, w, ch)
+        h = int(round(cw / want))            # window too tall: bars top/bottom
+        return (0, (ch - h) // 2, cw, h)
+
+    def _auto_gain(self) -> float:
+        """HID units per window pixel, so one window pixel moves one phone point.
+
+        Calibration measures points-per-HID-unit; the window shows the phone's
+        point space at a different scale, so this bridges the two.
+        """
+        rect = ph_screen.client_rect_screen(self.hwnd) if self.hwnd else None
+        if not rect:
+            return 1.0
+        _left, _top, cw, _ch = rect
+        video = self._video_rect() or (0, 0, cw, 1)
+        vw = max(1, video[2])
+        calib = ph_board.load_calib()
+        scale = calib.get("x_scale") or 0.38      # points per HID unit
+        points_per_px = float(calib["screen_w"]) / float(vw)
+        return max(0.05, points_per_px / max(0.01, float(scale)))
+
     def _set_capture(self, enable: bool) -> None:
         if enable == self.captured:
             return
         self.captured = enable
         if enable:
+            self._gain = self._auto_gain()
             user32.ShowCursor(False)
             self._center_cursor_in_client()
-            print("[phonehands] Mouse captured (Relative mode). Press ESC or Middle-Click to release.")
+            print(
+                f"[phonehands] Mouse captured (Relative mode, gain {self._gain:.2f}). "
+                "Press ESC or Middle-Click to release."
+            )
         else:
             user32.ShowCursor(True)
             print("[phonehands] Mouse released.")
@@ -501,8 +544,9 @@ class ScrcpyController:
                         left, top, w, h = rect
                         center_x = left + w // 2
                         center_y = top + h // 2
-                        dx = (sx - center_x) * self.sensitivity
-                        dy = (sy - center_y) * self.sensitivity
+                        gain = self.sensitivity * getattr(self, "_gain", 1.0)
+                        dx = (sx - center_x) * gain
+                        dy = (sy - center_y) * gain
                         if abs(dx) >= 1 or abs(dy) >= 1:
                             self._accum_dx += dx
                             self._accum_dy += dy
@@ -535,13 +579,19 @@ class ScrcpyController:
                         self._enqueue(lambda b, s=steps: b.scroll(dy=s),)
                     return 1
 
-            # Absolute 1:1 pointer mode (scrcpy direct click/drag inside client area)
+            # Absolute 1:1 pointer mode (scrcpy direct click/drag inside the video area)
             else:
-                if not inside:
+                video = self._video_rect()
+                if not inside or video is None:
+                    return user32.CallNextHookEx(None, n_code, w_param, l_param)
+                vx = cx - video[0]
+                vy = cy - video[1]
+                vw, vh = max(1, video[2]), max(1, video[3])
+                if not (0 <= vx < vw and 0 <= vy < vh):
                     return user32.CallNextHookEx(None, n_code, w_param, l_param)
 
-                nx = max(0, min(10000, int(round((cx / cw) * 10000))))
-                ny = max(0, min(10000, int(round((cy / ch) * 10000))))
+                nx = max(0, min(10000, int(round((vx / vw) * 10000))))
+                ny = max(0, min(10000, int(round((vy / vh) * 10000))))
 
                 if w_param == WM_LBUTTONDOWN:
                     self._drag_start_norm = (nx, ny)
@@ -561,10 +611,10 @@ class ScrcpyController:
                         self._enqueue(lambda b, x=nx, y=ny: b.abs_tap(x, y),)
                     else:
                         self._enqueue(
-                                lambda b, x0=sx0, y0=sy0, x1=nx, y1=ny, m=dt_ms: b.abs_swipe(
-                                    x0, y0, x1, y1, ms=m
-                                ),
-                            )
+                            lambda b, x0=sx0, y0=sy0, x1=nx, y1=ny, m=dt_ms: b.abs_swipe(
+                                x0, y0, x1, y1, ms=m
+                            ),
+                        )
                     return 1
 
                 if w_param == WM_RBUTTONDOWN:
