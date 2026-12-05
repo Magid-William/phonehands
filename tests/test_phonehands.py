@@ -24,7 +24,7 @@ from phonehands.scrcpy import VK_TO_HID, build_uxplay_args
 
 class TestPhoneHands(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(__version__, "0.2.1")
+        self.assertEqual(__version__, "0.3.0")
 
     def test_norm_coord(self):
         self.assertEqual(_norm_coord(0, 414), 0)

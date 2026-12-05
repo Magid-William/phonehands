@@ -82,16 +82,44 @@ an iPhone XS Max / iOS 18.7:
 - 20 evenly paced reports → ~0.60 screen points per HID unit
 - 52 reports at the same cadence → ~0.78 screen points per HID unit
 
-So a single global "gain" number is never right for long moves. This is why:
+So a single global "gain" number is never right for long moves. This is why
+relative control is **closed-loop**: you watch the pointer and correct, which is
+what the scrcpy controller does and why it feels fine with a human in the loop.
+For anything that must be exact, **use the keyboard** — Full Keyboard Access
+navigation has no geometry at all.
 
-1. Interactive control is **relative and closed-loop** — you watch the pointer and correct. This is
-   what the scrcpy controller does, and it feels correct because a human is in the loop.
-2. Absolute positioning is only approximate via Report ID 4, and `phone_calibrate` exists to fit
-   the residual, not to pretend precision is free.
-3. For anything that must be exact, **use the keyboard** — Full Keyboard Access navigation has no
-   geometry at all.
+### Absolute taps, and the two timing bugs that hid it
 
-The lesson generalizes: on stock iOS, keyboard input is exact, pointer input is approximate.
+Absolute positioning is a different story: iOS honours absolute X/Y on the
+ordinary Generic Desktop mouse collection, with no digitizer descriptor needed.
+Measured on iOS 18, requests land within one or two pixels of the target.
+
+Two *timing* mistakes made this look broken at first:
+
+1. **A press sent too soon after the position report starts the touch at the old
+   location.** The BLE connection interval is 15–30 ms and merges reports sent
+   closer together, so the press applies while the pointer is still on its
+   previous spot; the following position update then turns the tap into a drag.
+2. **A lost release latches the touch down.** Notifications are not guaranteed, so
+   one dropped button-up leaves the touch pressed and every later move draws.
+
+The recipe that works, now used host side and in firmware alike:
+
+```
+settle on target with the button up, ×2   (also clears a previously latched press)
+pause                                      ~60 ms
+press                                      once
+hold                                       ~130 ms
+release                                    ×3, ~60 ms apart
+```
+
+Because geometry is exact, the interactive absolute mapping needs no gain
+calibration — only the window→screen fit, which `_video_rect()` handles including
+letterbox bars.
+
+The general lesson: on stock iOS, geometry is trustworthy and *timing* is what
+breaks. `tests/test_abs_sequence.py` pins the sequence so the pauses cannot be
+"simplified" away again.
 
 ## Safety model, and why it lives in firmware
 

@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.0
+
+### Found on real hardware, and fixed
+
+The absolute pointer was producing strokes instead of taps. Two separate causes,
+both measured on an iPhone XS Max / iOS 18.7:
+
+- **A press that coalesces with the position report starts the touch at the old
+  location.** The BLE connection interval (15–30 ms) merges reports sent closer
+  together than that, so iOS began the touch at the previous pointer position and
+  then dragged to the new one.
+- **A lost release latches the touch down.** One dropped release and every later
+  move becomes a drag, which is why tapping sometimes worked and sometimes drew.
+
+The fix is pacing, and it is now the same everywhere: settle on the target with
+the button up, pause, press once, then release redundantly. Taps land within
+~1 px of the requested point with no stray ink between them.
+
+### Verified
+
+- Absolute taps are **exact**: three requested points landed within 0–2 px, with
+  0 stray ink pixels along the paths between them.
+- No digitizer descriptor is needed: iOS honours absolute X/Y on the ordinary
+  Generic Desktop mouse collection. `PH_ABS=digitizer` remains available but is
+  not required.
+
+### Added
+
+- `scripts/` probes used to establish this: `verify_abs_taps.py` (dots vs
+  strokes, numerically), `pacing_probe.py`, `tip_state_probe.py`,
+  `hybrid_tap_probe.py`, `abs_calibrate.py`, `column_taps.py`.
+- `tests/test_abs_sequence.py` pins the report sequence so the pause and the
+  redundant releases cannot be "simplified" away.
+
 ## 0.2.1
 
 ### Fixed

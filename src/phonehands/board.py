@@ -245,17 +245,55 @@ class Board:
         return self.command("abs_move", x=int(x_norm), y=int(y_norm), buttons=int(buttons))
 
     def abs_tap(self, x_norm: int, y_norm: int) -> dict:
-        """Tap at 0..10000 normalized screen coordinates via Report ID 4."""
-        return self.command("abs_tap", x=int(x_norm), y=int(y_norm))
+        """Tap at 0..10000 normalized coordinates via Report ID 4.
+
+        The pacing is load-bearing, measured on iOS 18:
+
+        * Reports sent 15-30 ms apart are coalesced by the BLE connection
+          interval. If the *position* coalesces with the *press*, iOS starts the
+          touch at the previous location and drags a stroke to the new one.
+        * So: settle on the target with the button up, pause, press, hold, then
+          release several times, because a single lost release latches the touch
+          down and every later move becomes a drag.
+
+        With this timing, taps land within ~1 px of the requested point.
+        """
+        for _ in range(2):                       # ensure the button is up here
+            self.abs_move(x_norm, y_norm, 0)
+            time.sleep(0.05)
+        time.sleep(0.06)
+        self.abs_move(x_norm, y_norm, 1)         # press
+        time.sleep(0.13)
+        for _ in range(3):                       # redundant releases
+            self.abs_move(x_norm, y_norm, 0)
+            time.sleep(0.06)
+        return {"abs_tapped": [int(x_norm), int(y_norm)]}
 
     def abs_swipe(self, x0_norm: int, y0_norm: int, x1_norm: int, y1_norm: int,
                   ms: int = 250, hold_ms: int = 0) -> dict:
-        """Drag between 0..10000 normalized screen coordinates via Report ID 4."""
-        return self.command(
-            "abs_swipe", timeout=30.0,
-            x0=int(x0_norm), y0=int(y0_norm), x1=int(x1_norm), y1=int(y1_norm),
-            ms=int(ms), hold_ms=int(hold_ms),
-        )
+        """Drag between 0..10000 normalized coordinates with paced reports."""
+        for _ in range(2):
+            self.abs_move(x0_norm, y0_norm, 0)
+            time.sleep(0.05)
+        time.sleep(0.06)
+        self.abs_move(x0_norm, y0_norm, 1)
+        time.sleep(0.09)
+
+        steps = max(6, min(120, int(ms / 16)))
+        step_delay = max(0.012, (ms / 1000.0) / steps)
+        for i in range(1, steps + 1):
+            t = i / steps
+            cx = int(round(x0_norm + (x1_norm - x0_norm) * t))
+            cy = int(round(y0_norm + (y1_norm - y0_norm) * t))
+            self.abs_move(cx, cy, 1)
+            time.sleep(step_delay)
+
+        if hold_ms:
+            time.sleep(hold_ms / 1000.0)
+        for _ in range(3):
+            self.abs_move(x1_norm, y1_norm, 0)
+            time.sleep(0.06)
+        return {"abs_swiped": [[int(x0_norm), int(y0_norm)], [int(x1_norm), int(y1_norm)]], "ms": ms}
 
     def consumer(self, code: int) -> dict:
         """Send a 16-bit USB Consumer Control usage code (e.g. 0x0040 Menu/Home, 0x00E9 Vol+)."""

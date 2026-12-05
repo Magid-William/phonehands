@@ -457,11 +457,19 @@ def _gesture(dx, dy, ms, hold_ms=0):
 
 
 def _abs_gesture(x0, y0, x1, y1, ms, hold_ms=0):
-    """Absolute drag from (x0,y0) to (x1,y1) in 0..10000 normalized units."""
+    """Absolute drag from (x0,y0) to (x1,y1) in 0..10000 normalized units.
+
+    Same pacing rules as abs_tap: settle with the button up, pause, then press.
+    Without the pause the press can coalesce with the position report and iOS
+    starts the drag at the previous location.
+    """
     steps = max(6, int(ms / 16))
-    _abs_send(0, x0, y0)
-    time.sleep(0.012)
+    for _ in range(2):
+        _abs_send(0, x0, y0)
+        time.sleep(0.05)
+    time.sleep(0.06)
     _abs_send(Mouse.LEFT_BUTTON, x0, y0)
+    time.sleep(0.09)
     step_ms = ms / 1000.0 / steps
     for i in range(1, steps + 1):
         t = i / steps
@@ -471,7 +479,9 @@ def _abs_gesture(x0, y0, x1, y1, ms, hold_ms=0):
         time.sleep(step_ms)
     if hold_ms:
         time.sleep(hold_ms / 1000.0)
-    _abs_send(0, x1, y1)
+    for _ in range(3):
+        _abs_send(0, x1, y1)
+        time.sleep(0.06)
 
 
 def _zoom_gesture(dy, ms=300):
@@ -632,13 +642,17 @@ def dispatch(msg):
     if op == "abs_tap":
         x = int(msg.get("x", 5000))
         y = int(msg.get("y", 5000))
-        if not _abs_send(0, x, y):
-            reply(ok=False, err="abs_send_failed")
-            return
-        time.sleep(0.015)
+        # Paced deliberately: see _abs_gesture. A press that coalesces with the
+        # position report starts the touch at the old spot and drags.
+        for _ in range(2):
+            _abs_send(0, x, y)
+            time.sleep(0.05)
+        time.sleep(0.06)
         _abs_send(Mouse.LEFT_BUTTON, x, y)
-        time.sleep(0.03)
-        _abs_send(0, x, y)
+        time.sleep(0.13)
+        for _ in range(3):
+            _abs_send(0, x, y)
+            time.sleep(0.06)
         reply(abs_tapped=[x, y], abs=ABS_KIND)
         return
 
