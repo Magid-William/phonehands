@@ -65,6 +65,7 @@ def flash_board(
     drive: str | Path | None = None,
     mode: str = "composite",
     include_lib: bool = True,
+    abs_kind: str = "mouse",
 ) -> dict:
     """Copy boot.py, code.py, settings.toml, and lib/ onto the target CIRCUITPY drive."""
     fw_src = find_firmware_source()
@@ -95,9 +96,10 @@ def flash_board(
         shutil.copy2(src, dst)
         copied.append(fname)
 
-    # Write settings.toml if mode is non-default or if it doesn't exist
+    # Write settings.toml: mode selects the HID personality, abs selects how the
+    # absolute pointer is described (mouse axes vs a Digitizer touch surface).
     settings_path = target / "settings.toml"
-    settings_content = f'PH_MODE = "{mode}"\n'
+    settings_content = f'PH_MODE = "{mode}"\nPH_ABS = "{abs_kind}"\n'
     settings_path.write_text(settings_content, encoding="utf-8")
     copied.append("settings.toml")
 
@@ -119,6 +121,7 @@ def flash_board(
         "drive": str(target),
         "board": board_id,
         "mode": mode,
+        "abs": abs_kind,
         "copied": copied,
         "candidate_serial_ports": ph_board.candidate_ports(),
     }

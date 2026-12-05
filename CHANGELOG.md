@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- **One calibration file for everything.** The CLI and the MCP server could read different
+  `calib.json` files (`~/.config/phonehands/` vs the repository's `bridge/`), so a calibration
+  measured through MCP was invisible to `phonehands tap`. There is now a single canonical path;
+  an existing in-repo calibration is adopted once, automatically.
+- **Serial port leak in `phone_calibrate`.** The tool opened the dongle and only disarmed it,
+  leaving the handle open and locking every CLI command out until the server exited.
+- Calibration probe frames are written to a temp directory and deleted, instead of accumulating
+  PNGs next to the config.
+
+### Added
+
+- **`PH_ABS` firmware setting**: `mouse` (absolute mouse axes, default), `digitizer` (Touch Screen
+  with tip switch), or `off`. `phonehands flash --abs digitizer` switches flavour, which is the
+  fallback if iOS ignores absolute mouse reports.
+- Firmware reports its absolute-pointer flavour (`abs`) in `ping`/`status`, so scripts can tell
+  which descriptor the board is advertising.
+
 ## 0.2.0
 
 First public release.

@@ -66,9 +66,17 @@ MOUSE_ONLY_DESCRIPTOR = (
     b"\xc0"            # End Collection
 )
 
-# Absolute pointer (Report ID 4): 1 byte buttons + 16-bit X (0..10000) + 16-bit Y (0..10000)
-# Appended to DEFAULT_HID_DESCRIPTOR so Report ID 1 (Keyboard), 2 (Rel Mouse), 3 (Consumer)
-# remain unchanged and adafruit_hid.Mouse continues using Report ID 2 by default.
+# Absolute pointer (Report ID 4): 1 byte buttons + 16-bit X + 16-bit Y.
+# Two flavours, chosen with PH_ABS in settings.toml:
+#   mouse (default) = Generic Desktop / Mouse with absolute axes. Cheap, and what
+#                     most BLE stacks expect. iOS may apply pointer acceleration.
+#   digitizer       = Digitizer / Touch Screen with tip switch. This is the shape
+#                     iOS natively understands for a direct touch surface, so it
+#                     is the fallback if the mouse flavour is ignored or clamped.
+#   off             = no Report ID 4 at all (descriptor identical to firmware 1,
+#                     so no Bluetooth re-pair is needed after flashing)
+ABS_KIND = (os.getenv("PH_ABS") or "mouse").strip().lower()
+
 ABS_MOUSE_EXTENSION = (
     b"\x05\x01"        # Usage Page (Generic Desktop)
     b"\x09\x02"        # Usage (Mouse)
@@ -99,7 +107,42 @@ ABS_MOUSE_EXTENSION = (
     b"\xc0"            # End Collection
 )
 
-COMPOSITE_DESCRIPTOR = DEFAULT_HID_DESCRIPTOR + ABS_MOUSE_EXTENSION
+ABS_DIGITIZER_EXTENSION = (
+    b"\x05\x0d"        # Usage Page (Digitizer)
+    b"\x09\x04"        # Usage (Touch Screen)
+    b"\xa1\x01"        # Collection (Application)
+    b"\x85\x04"        #   Report ID (4)
+    b"\x09\x22"        #   Usage (Finger)
+    b"\xa1\x02"        #   Collection (Logical)
+    b"\x09\x42"        #     Usage (Tip Switch)
+    b"\x09\x32"        #     Usage (In Range)
+    b"\x15\x00"        #     Logical Minimum (0)
+    b"\x25\x01"        #     Logical Maximum (1)
+    b"\x75\x01"        #     Report Size (1)
+    b"\x95\x02"        #     Report Count (2)
+    b"\x81\x02"        #     Input (Data,Var,Abs)
+    b"\x95\x06"        #     Report Count (6)
+    b"\x81\x01"        #     Input (Const)
+    b"\x05\x01"        #     Usage Page (Generic Desktop)
+    b"\x09\x30"        #     Usage (X)
+    b"\x09\x31"        #     Usage (Y)
+    b"\x15\x00"        #     Logical Minimum (0)
+    b"\x26\x10\x27"    #     Logical Maximum (10000)
+    b"\x75\x10"        #     Report Size (16)
+    b"\x95\x02"        #     Report Count (2)
+    b"\x81\x02"        #     Input (Data,Var,Abs)
+    b"\xc0"            #   End Collection
+    b"\xc0"            # End Collection
+)
+
+if ABS_KIND == "digitizer":
+    ABS_EXTENSION = ABS_DIGITIZER_EXTENSION
+elif ABS_KIND == "off":
+    ABS_EXTENSION = b""
+else:
+    ABS_EXTENSION = ABS_MOUSE_EXTENSION
+
+COMPOSITE_DESCRIPTOR = DEFAULT_HID_DESCRIPTOR + ABS_EXTENSION
 
 MAX_ARM_TTL = 900
 DEFAULT_ARM_TTL = 300
@@ -146,18 +189,57 @@ except Exception:
 
 _abs_report = bytearray(5)
 _abs_buttons = 0
+_abs_dev = None
+
+
+def _abs_device():
+    """The HID device that owns Report ID 4, resolved once.
+
+    In mouse flavour that is the same collection as the relative mouse; in
+    digitizer flavour it is a separate Digitizer collection with its own Device.
+    """
+    global _abs_dev
+    if _abs_dev is not None:
+        return _abs_dev
+    if ABS_KIND == "off":
+        return None
+    if ABS_KIND == "digitizer":
+        try:
+            for dev in hid.devices:
+                if dev.usage_page == 0x0D and dev.usage == 0x04:
+                    _abs_dev = dev
+                    break
+        except Exception:
+            _abs_dev = None
+    elif mouse is not None:
+        _abs_dev = mouse._mouse_device
+    return _abs_dev
 
 
 def _abs_send(buttons, x, y):
-    """Send 5-byte absolute mouse report on Report ID 4 (buttons, x:0..10000, y:0..10000)."""
+    """Send a 5-byte absolute report: 1 state byte + 16-bit X + 16-bit Y.
+
+    The state byte means "left button" for the mouse flavour and
+    "tip switch + in range" for the digitizer flavour; both are normalized to
+    a single "is touching" concept by the caller.
+    """
     global _abs_buttons
-    if mouse is None:
+    dev = _abs_device()
+    if dev is None:
         return False
-    _abs_buttons = int(buttons) & 0x1F
+    pressed = 1 if int(buttons or 0) else 0
+    _abs_buttons = pressed
+    if ABS_KIND == "digitizer":
+        state = 0b11 if pressed else 0b10      # touching vs merely in range
+    else:
+        state = pressed
     cx = max(0, min(10000, int(x)))
     cy = max(0, min(10000, int(y)))
-    struct.pack_into("<BHH", _abs_report, 0, _abs_buttons, cx, cy)
-    mouse._mouse_device.send_report(_abs_report, report_id=4)
+    struct.pack_into("<BHH", _abs_report, 0, state, cx, cy)
+    try:
+        dev.send_report(_abs_report, report_id=4)
+    except Exception:
+        return False
     return True
 
 
@@ -406,7 +488,7 @@ def dispatch(msg):
 
     if op in ("ping", "ident"):
         reply(who="phonehands", fw=FW, name=DEVICE_NAME, state=STATE,
-              mode=MODE, ble=ble.connected, advertising=ble.advertising,
+              mode=MODE, abs=ABS_KIND, ble=ble.connected, advertising=ble.advertising,
               armed_for=max(0.0, round(armed_until - time.monotonic(), 1)))
         return
 
@@ -432,7 +514,7 @@ def dispatch(msg):
         return
 
     if op in ("status",):
-        reply(who="phonehands", fw=FW, state=STATE, mode=MODE,
+        reply(who="phonehands", fw=FW, state=STATE, mode=MODE, abs=ABS_KIND,
               ble=ble.connected, advertising=ble.advertising,
               armed_for=max(0.0, round(armed_until - time.monotonic(), 1)))
         return
@@ -529,23 +611,35 @@ def dispatch(msg):
         reply(zoomed=dy, ms=ms)
         return
 
+    if op in ("abs_move", "abs_tap", "abs_swipe"):
+        if ABS_KIND == "off":
+            reply(ok=False, err="abs_disabled", abs=ABS_KIND)
+            return
+        if _abs_device() is None:
+            reply(ok=False, err="abs_unavailable", abs=ABS_KIND)
+            return
+
     if op == "abs_move":
         x = int(msg.get("x", 5000))
         y = int(msg.get("y", 5000))
         buttons = int(msg.get("buttons", _abs_buttons))
-        _abs_send(buttons, x, y)
-        reply(abs_moved=[x, y], buttons=buttons)
+        if not _abs_send(buttons, x, y):
+            reply(ok=False, err="abs_send_failed")
+            return
+        reply(abs_moved=[x, y], buttons=buttons, abs=ABS_KIND)
         return
 
     if op == "abs_tap":
         x = int(msg.get("x", 5000))
         y = int(msg.get("y", 5000))
-        _abs_send(0, x, y)
+        if not _abs_send(0, x, y):
+            reply(ok=False, err="abs_send_failed")
+            return
         time.sleep(0.015)
         _abs_send(Mouse.LEFT_BUTTON, x, y)
         time.sleep(0.03)
         _abs_send(0, x, y)
-        reply(abs_tapped=[x, y])
+        reply(abs_tapped=[x, y], abs=ABS_KIND)
         return
 
     if op == "abs_swipe":
@@ -556,7 +650,7 @@ def dispatch(msg):
         ms = max(60, min(2000, int(msg.get("ms", 250))))
         hold = max(0, min(5000, int(msg.get("hold_ms", 0))))
         _abs_gesture(x0, y0, x1, y1, ms, hold)
-        reply(abs_swiped=[[x0, y0], [x1, y1]], ms=ms)
+        reply(abs_swiped=[[x0, y0], [x1, y1]], ms=ms, abs=ABS_KIND)
         return
 
     if op == "consumer":

@@ -5,6 +5,7 @@ Works with both `python -m unittest` (stdlib) and `pytest`.
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -23,7 +24,7 @@ from phonehands.scrcpy import VK_TO_HID, build_uxplay_args
 
 class TestPhoneHands(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(__version__, "0.2.0")
+        self.assertEqual(__version__, "0.2.1")
 
     def test_norm_coord(self):
         self.assertEqual(_norm_coord(0, 414), 0)
@@ -171,6 +172,50 @@ class TestPhoneHands(unittest.TestCase):
                 self.assertIn("settings.toml", names)
                 self.assertTrue(any(n.startswith("lib/adafruit_ble/") for n in names))
                 self.assertTrue(any(n.startswith("lib/adafruit_hid/") for n in names))
+
+    def test_calibration_is_seeded_from_repo_copy_once(self):
+        """A calibration measured before the paths were unified must not be lost."""
+        from phonehands import board as ph_board
+
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = Path(tmp) / "bridge" / "calib.json"
+            legacy.parent.mkdir(parents=True)
+            legacy.write_text(
+                json.dumps({"x_scale": 0.37862, "pointer_mode": "absolute"}), encoding="utf-8"
+            )
+            canonical = Path(tmp) / "config" / "calib.json"
+
+            original_legacy = ph_board.LEGACY_CALIB
+            ph_board.LEGACY_CALIB = str(legacy)
+            try:
+                loaded = ph_board.load_calib(str(canonical))
+                self.assertEqual(loaded["x_scale"], 0.37862)
+                self.assertEqual(loaded["pointer_mode"], "absolute")
+                self.assertTrue(canonical.is_file(), "canonical calibration was not created")
+
+                # A later save must go to the canonical file, not back to the repo.
+                loaded["x_scale"] = 0.5
+                ph_board.save_calib(loaded, str(canonical))
+                self.assertEqual(ph_board.load_calib(str(canonical))["x_scale"], 0.5)
+                self.assertEqual(
+                    json.loads(legacy.read_text(encoding="utf-8"))["x_scale"], 0.37862
+                )
+            finally:
+                ph_board.LEGACY_CALIB = original_legacy
+
+    def test_calibration_defaults_when_nothing_exists(self):
+        from phonehands import board as ph_board
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "nope" / "calib.json"
+            original_legacy = ph_board.LEGACY_CALIB
+            ph_board.LEGACY_CALIB = str(Path(tmp) / "also-missing.json")
+            try:
+                loaded = ph_board.load_calib(str(missing))
+                self.assertEqual(loaded["pointer_mode"], "relative")
+                self.assertIsNone(loaded["x_scale"])
+            finally:
+                ph_board.LEGACY_CALIB = original_legacy
 
 
 if __name__ == "__main__":

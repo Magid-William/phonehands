@@ -148,6 +148,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="HID personality in settings.toml (default: composite).",
     )
     p_flash.add_argument(
+        "--abs",
+        dest="abs_kind",
+        choices=("mouse", "digitizer", "off"),
+        default="mouse",
+        help=(
+            "How Report ID 4 describes the absolute pointer: 'mouse' (Generic Desktop "
+            "axes, default), 'digitizer' (Touch Screen with tip switch, if iOS ignores "
+            "the mouse flavour), or 'off' (no Report ID 4; descriptor unchanged from fw1)."
+        ),
+    )
+    p_flash.add_argument(
         "--no-lib",
         action="store_true",
         help="Skip copying lib/ (only update boot.py and code.py).",
@@ -271,6 +282,7 @@ def _doctor(port: str | None) -> int:
             "port": b.port,
             "fw": info.get("fw"),
             "mode": info.get("mode"),
+            "abs": info.get("abs"),
             "ble_connected": info.get("ble"),
         }
         if not info.get("ble"):
@@ -426,6 +438,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 drive=args.drive,
                 mode=args.mode,
                 include_lib=not args.no_lib,
+                abs_kind=getattr(args, "abs_kind", "mouse"),
             )
             print(json.dumps(res, indent=2))
             return 0

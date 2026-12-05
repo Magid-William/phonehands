@@ -24,12 +24,14 @@ VID = 0x2886          # Seeed / CircuitPython on this board
 WHO = "phonehands"
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-LEGACY_CALIB = os.path.join(REPO_ROOT, "bridge", "calib.json")
 USER_CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "phonehands")
-CALIB_PATH = (
-    os.environ.get("PHONEHANDS_CALIB")
-    or (LEGACY_CALIB if os.path.exists(LEGACY_CALIB) else os.path.join(USER_CONFIG_DIR, "calib.json"))
-)
+USER_CALIB = os.path.join(USER_CONFIG_DIR, "calib.json")
+LEGACY_CALIB = os.path.join(REPO_ROOT, "bridge", "calib.json")
+
+# One canonical calibration file, used by the CLI *and* the MCP server, whether
+# the package is installed or run from a checkout. A calibration learned in one
+# of them must never be invisible to the other.
+CALIB_PATH = os.environ.get("PHONEHANDS_CALIB") or USER_CALIB
 
 DEFAULT_CALIB = {
     # HID units per screen point, measured by phone_calibrate.
@@ -52,8 +54,37 @@ class BoardError(RuntimeError):
     pass
 
 
+def _seed_calib(target: str) -> bool:
+    """Copy a legacy in-repo calibration to the canonical location, once.
+
+    Older checkouts kept `bridge/calib.json` inside the repository. If that file
+    exists and the canonical one does not, adopt it — otherwise a live session
+    would silently lose its measured gains after upgrading.
+    """
+    if os.path.exists(target):
+        return False
+    if not os.path.exists(LEGACY_CALIB):
+        return False
+    if os.path.abspath(target) == os.path.abspath(LEGACY_CALIB):
+        return False
+    try:
+        with open(LEGACY_CALIB, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return False
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write("\n")
+        return True
+    except Exception:
+        return False
+
+
 def load_calib(path: str | None = None) -> dict:
     target = path or CALIB_PATH
+    _seed_calib(target)
     try:
         with open(target, "r", encoding="utf-8") as fh:
             data = json.load(fh)

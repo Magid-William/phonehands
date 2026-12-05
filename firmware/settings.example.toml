@@ -8,7 +8,33 @@ Copy next to `code.py` on the `CIRCUITPY` drive as `settings.toml`.
 # mouse     = relative mouse only (useful for diagnosing pointer pairing)
 # keyboard  = keyboard only
 PH_MODE = "composite"
+
+# How the absolute pointer (Report ID 4) is described:
+#   mouse     = Generic Desktop / Mouse with absolute axes (default)
+#   digitizer = Digitizer / Touch Screen with a tip switch
+#   off       = no Report ID 4, descriptor identical to firmware 1
+PH_ABS = "mouse"
 ```
+
+## `PH_ABS`: which absolute-pointer flavour to advertise
+
+iOS is not documented to support absolute BLE mice, so two shapes are provided. Test `mouse`
+first; if the pointer ignores `abs_*` commands or lands somewhere unrelated, flash `digitizer`
+and re-pair.
+
+| Value | Descriptor | When |
+|---|---|---|
+| `mouse` | Generic Desktop / Mouse, absolute X/Y 0..10000 | Default. Cheapest, and what BLE stacks expect. |
+| `digitizer` | Digitizer / Touch Screen, tip switch + X/Y 0..10000 | If iOS ignores absolute mouse axes but accepts a touch surface. |
+| `off` | nothing appended | If the extra report confuses the phone. Descriptor matches firmware 1, so no re-pair is needed. |
+
+Switch with:
+
+```sh
+phonehands flash --abs digitizer
+```
+
+Then **Forget This Device** and re-pair — iOS caches the report map per bond.
 
 ## Choosing a mode
 

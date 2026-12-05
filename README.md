@@ -330,6 +330,8 @@ Newline-delimited JSON over the USB CDC data port; one reply per command.
 | `no phonehands board found` | Is the board plugged in? Another program may hold the port — close serial monitors. |
 | No pointer on the phone | **AssistiveTouch is off.** Settings → Accessibility → Touch. |
 | Pointer moves but ignores absolute clicks | iOS cached the old HID descriptor. **Forget the device** in Settings → Bluetooth, then re-pair. Firmware updates that change the descriptor need this once. |
+| Absolute taps land in the wrong place | Try `phonehands flash --abs digitizer`, then re-pair. iOS accepts some absolute pointer shapes and not others. |
+| `abs_disabled` error | `settings.toml` has `PH_ABS = "off"`; either set `mouse`/`digitizer` or use relative mode. |
 | Mirror window missing | The phone went to sleep. Screen Mirroring must be re-enabled after sleep. |
 | Mirror shows but input does nothing | UxPlay window not focused, or the board isn't armed. Run `phonehands status`. |
 | Typed text is wrong | Firmware sends US-layout HID; set the phone's hardware keyboard layout to US. |

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 import traceback
 
@@ -268,8 +270,9 @@ def _calibrate():
 
     b = _open()
     calib = ph.load_calib()
-    here = os.path.dirname(os.path.abspath(ph.CALIB_PATH))
-    os.makedirs(here, exist_ok=True)
+    # Probe frames are scratch data, not configuration: keep them out of the
+    # calibration directory and delete them afterwards.
+    here = tempfile.mkdtemp(prefix="phonehands-cal-")
     probes = [(120, 250), (300, 250), (210, 600)]
     landings = []
 
@@ -301,12 +304,19 @@ def _calibrate():
             b.disarm()
         except Exception:
             pass
+        # _calibrate opens the port itself, so it must close it too: leaving the
+        # handle open would block every CLI command until the server exits.
+        try:
+            b.close()
+        except Exception:
+            pass
 
     img = Image.open(prev)
     w, h = img.size
     sx = w / calib["screen_w"]
     sy = (h - TITLE_BAR) / calib["screen_h"]
     pts = [(px / sx, (py - TITLE_BAR) / sy) for px, py in landings]
+    img.close()
 
     (hx1, hy1), (hx2, _hy2), (_hx3, hy3) = probes
     (px1, py1), (px2, _py2), (_px3, py3) = pts
@@ -321,6 +331,11 @@ def _calibrate():
     calib["x_off"] = round(x_off, 3)
     calib["y_off"] = round(y_off, 3)
     ph.save_calib(calib)
+
+    try:
+        shutil.rmtree(here, ignore_errors=True)
+    except Exception:
+        pass
 
     return {
         "frame": [w, h],

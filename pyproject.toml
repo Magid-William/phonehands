@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phonehands"
-version = "0.2.0"
+version = "0.2.1"
 description = "Scrcpy-style iPhone screen mirroring & keyboard/mouse/AI control via AirPlay (UxPlay) and a BLE HID dongle"
 readme = "README.md"
 license = { text = "MIT" }
