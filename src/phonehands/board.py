@@ -163,6 +163,20 @@ class Board:
     def command(self, op: str, timeout: float = 3.0, **kw: Any) -> dict:
         payload = {"op": op}
         payload.update(kw)
+        msg = self._roundtrip(op, payload, timeout)
+        # The firmware disarms itself after a few seconds of silence. A host that
+        # caches "armed" for minutes then sends one op and sees it silently
+        # rejected is the classic "it worked, I paused, it stopped working" bug.
+        # Re-arm and retry once instead of pretending the op happened.
+        if msg.get("err") == "not_armed" and op not in ("ping", "status", "arm"):
+            try:
+                self.arm(60)
+            except Exception:
+                return msg
+            msg = self._roundtrip(op, payload, timeout)
+        return msg
+
+    def _roundtrip(self, op: str, payload: dict, timeout: float) -> dict:
         self.ser.write((json.dumps(payload) + "\n").encode())
         self.ser.flush()
         deadline = time.time() + timeout
@@ -204,9 +218,14 @@ class Board:
         self._armed_until = 0.0
         return self.command("disarm")
 
-    def ensure_armed(self, ttl: int = 120) -> None:
-        if time.time() > self._armed_until - 2:
-            self.arm(ttl)
+    def ensure_armed(self, ttl: int = 6) -> None:
+        """Keep the board armed, refreshing well inside the firmware's silence timeout.
+
+        The firmware disarms after 8 s without a command. Arming for minutes at a
+        time on the host side only *looks* armed, so refresh every few seconds.
+        """
+        if time.time() > self._armed_until - 1:
+            self.arm(max(3, min(ttl, 8)))
 
     def status(self) -> dict:
         return self.command("status")

@@ -423,7 +423,7 @@ class ScrcpyController:
         b = self.board
         with self._lock:
             try:
-                b.ensure_armed(300)
+                b.ensure_armed(6)
                 fn(b)
             except Exception as exc:
                 print(f"[phonehands] board error: {exc}", file=sys.stderr)
