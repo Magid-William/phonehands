@@ -209,24 +209,34 @@ Each command arms the dongle, performs exactly one action, then disarms.
 `phonehands` ships a dependency-free stdio MCP server. Any MCP-capable agent can install it and
 take control of a real phone.
 
-**Zero-install with uv:**
+**Zero-install with uv** (runs straight from the repository):
 
 ```json
 {
   "mcpServers": {
     "phonehands": {
       "command": "uvx",
-      "args": ["--from", "phonehands", "phonehands-mcp"]
+      "args": [
+        "--from",
+        "git+https://github.com/Magid-William/phonehands",
+        "phonehands-mcp"
+      ]
     }
   }
 }
 ```
 
-**Or from a clone:**
+**From a clone or `pip install phonehands`:**
 
 ```sh
 opencode mcp add phonehands --global -- python /path/to/phonehands/bridge/mcp_server.py
+# or, once installed:
+opencode mcp add phonehands --global -- phonehands-mcp
 ```
+
+A prebuilt `phonehands-mcp.exe` is also attached to every
+[release](https://github.com/Magid-William/phonehands/releases) if you would rather not have
+Python installed at all.
 
 ### Tools
 
@@ -363,6 +373,7 @@ tests/              unit tests (stdlib unittest)
 ## Documentation
 
 - [docs/ios-setup.md](docs/ios-setup.md) — every phone-side toggle, step by step
+- [docs/mcp.md](docs/mcp.md) — wiring the phone into AI agents
 - [docs/architecture.md](docs/architecture.md) — why it works this way, and the limits of stock iOS
 - [docs/hardware.md](docs/hardware.md) — board requirements and alternatives
 - [firmware/settings.example.toml](firmware/settings.example.toml) — firmware modes and safety values

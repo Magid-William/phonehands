@@ -19,46 +19,44 @@ from . import board as ph
 from . import screen
 
 PROTOCOL = "2025-06-18"
-_boards: dict[str, ph.Board] = {}
 
 
 # ---------------------------------------------------------------- board plumbing
-def board() -> ph.Board:
-    """Reuse one serial connection; reconnect if the dongle was re-plugged."""
-    key = "default"
-    b = _boards.get(key)
-    if b is None or b.ser.is_open is False:
-        if b is not None:
-            b.close()
-        b = ph.Board()
-        _boards[key] = b
-    return b
+def _open() -> ph.Board:
+    """Open the dongle.
+
+    The serial port is opened per call and closed again, so `phonehands` on the
+    command line keeps working while an agent session is alive. Holding the port
+    open between tool calls would lock every other tool out of it.
+    """
+    return ph.Board()
 
 
-def drop_board() -> None:
-    b = _boards.pop("default", None)
-    if b is not None:
-        b.close()
-
-
-def _run_mutating(fn):
-    """Arm, act, disarm. If the board vanished, reconnect once and retry."""
-    last = None
+def _with_board(fn, ttl: int = 120):
+    """Open, optionally arm, act, disarm, close. Retries once on a stale handle."""
+    last: Exception | None = None
     for _ in (1, 2):
-        b = board()
+        b = None
         try:
-            b.arm(120)
-            try:
-                return fn(b)
-            finally:
+            b = _open()
+            if ttl:
+                b.arm(ttl)
+            return fn(b)
+        except Exception as exc:
+            last = exc
+        finally:
+            if b is not None:
                 try:
                     b.disarm()
                 except Exception:
                     pass
-        except Exception as exc:
-            last = exc
-            drop_board()
+                b.close()
     raise ph.BoardError(f"board call failed: {last}")
+
+
+def _run_mutating(fn):
+    """Arm, act, disarm."""
+    return _with_board(fn, ttl=120)
 
 
 # ---------------------------------------------------------------- tool schemas
@@ -268,7 +266,7 @@ def _calibrate():
     import numpy as np
     from PIL import Image
 
-    b = board()
+    b = _open()
     calib = ph.load_calib()
     here = os.path.dirname(os.path.abspath(ph.CALIB_PATH))
     os.makedirs(here, exist_ok=True)
@@ -338,8 +336,7 @@ def _calibrate():
 # ---------------------------------------------------------------- tool bodies
 def call_tool(name: str, args: dict) -> dict:
     if name == "phone_status":
-        b = board()
-        return b.status()
+        return _with_board(lambda b: b.status(), ttl=0)
 
     if name == "phone_tap":
         calib = ph.load_calib()
@@ -429,8 +426,7 @@ def call_tool(name: str, args: dict) -> dict:
         return _run_mutating(_scroll)
 
     if name == "phone_panic":
-        b = board()
-        return b.panic()
+        return _with_board(lambda b: b.panic(), ttl=0)
 
     if name == "phone_calibration":
         calib = ph.load_calib()

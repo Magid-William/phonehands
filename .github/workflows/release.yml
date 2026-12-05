@@ -27,15 +27,6 @@ jobs:
         run: |
           python -c "import ast; ast.parse(open('firmware/boot.py', encoding='utf-8').read()); ast.parse(open('firmware/code.py', encoding='utf-8').read()); print('Firmware syntax OK')"
 
-      - name: Embed firmware in the package (so wheels are self-contained)
-        run: |
-          $dest = "src/phonehands/_firmware"
-          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Copy-Item "firmware/boot.py", "firmware/code.py" $dest -Force
-          Copy-Item "firmware/lib" "$dest/lib" -Recurse -Force
-          Write-Host "embedded $((Get-ChildItem $dest -Recurse -File).Count) firmware files"
-
       - name: Install package and build dependencies
         run: |
           python -m pip install --upgrade pip
@@ -71,6 +62,7 @@ jobs:
       - name: Build Python wheel and source distribution
         run: |
           python -m build --outdir dist
+          python -c "import zipfile,glob; w=sorted(glob.glob('dist/*.whl'))[-1]; n=zipfile.ZipFile(w).namelist(); fw=[x for x in n if '_firmware/' in x]; print(w, '->', len(fw), 'firmware files'); assert 'phonehands/_firmware/code.py' in n, 'wheel is missing the firmware'"
 
       - name: Build standalone Windows executables
         run: |
