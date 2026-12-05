@@ -13,7 +13,12 @@ import sys
 import time
 from ctypes import wintypes
 
-DEFAULT_TITLE_RE = r"AirPlay Video Stream|^uxplay$|PhoneHands"
+DEFAULT_TITLE_RE = r"AirPlay Video Stream|^uxplay$"
+
+# Console windows are titled with the executable path, which is how this project's
+# own command window ended up matching the mirror pattern and stealing the
+# controller's attention. Never treat a console as the mirror.
+_CONSOLE_RE = re.compile(r"\.exe\b", re.I)
 
 user32 = ctypes.windll.user32
 
@@ -55,6 +60,8 @@ def find_window(pattern: str = DEFAULT_TITLE_RE) -> tuple[int, str, tuple[int, i
     best_area = 0
     for hwnd, title, rect in visible_windows():
         if not rx.search(title):
+            continue
+        if _CONSOLE_RE.search(title):
             continue
         area = rect[2] * rect[3]
         if area > best_area:

@@ -627,6 +627,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     controller = ph_scrcpy.ScrcpyController(
         board=board_inst,
+        window_pattern=args.window_title or ph_screen.DEFAULT_TITLE_RE,
         pointer_mode=args.pointer_mode,
         always_on_top=args.always_on_top,
         window_title=args.window_title,
