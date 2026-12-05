@@ -17,4 +17,4 @@ tmp/
 
 # Firmware copy injected at build time
 src/phonehands/_firmware/
-dist-test/
+dist-*/
